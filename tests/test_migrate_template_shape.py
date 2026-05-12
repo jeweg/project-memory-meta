@@ -2,6 +2,8 @@ from __future__ import annotations
 
 import importlib.util
 import io
+import os
+import stat
 import sys
 from pathlib import Path
 
@@ -191,6 +193,111 @@ def test_legacy_attic_move_conflicts_when_archive_target_differs(
         and action.target == "_knowledge/archive/parked.md"
         for action in plan.actions
     )
+
+
+def test_empty_retired_template_dirs_are_removed_without_deleted_files(
+    tmp_path,
+    monkeypatch,
+):
+    project = tmp_path / "project"
+    (project / "_knowledge" / "attic").mkdir(parents=True)
+    (project / "_attic").mkdir()
+    (project / "attic").mkdir()
+
+    analysis = migration.TemplateAnalysis(
+        desired={},
+        desired_hashes={},
+        sightings=set(),
+        paths_seen=set(),
+    )
+
+    def fake_load_template_analysis(*args, **kwargs):
+        return analysis, "test"
+
+    monkeypatch.setattr(migration, "load_template_analysis", fake_load_template_analysis)
+
+    plan = migration.build_plan(
+        tmp_path / "template",
+        project,
+        force=False,
+        use_cache=False,
+        cache_dir=tmp_path / "cache",
+        allow_temp_fallback=False,
+    )
+
+    assert any(
+        action.kind == "CLEANUP" and action.path == "_knowledge/attic"
+        for action in plan.actions
+    )
+    assert any(action.kind == "CLEANUP" and action.path == "_attic" for action in plan.actions)
+    assert not any(action.kind == "CLEANUP" and action.path == "attic" for action in plan.actions)
+
+    migration.apply_plan(plan, project, Console(color="never", stream=io.StringIO()))
+
+    assert not (project / "_knowledge" / "attic").exists()
+    assert not (project / "_attic").exists()
+    assert (project / "attic").is_dir()
+
+
+def test_empty_readonly_retired_template_dir_is_removed(
+    tmp_path,
+    monkeypatch,
+):
+    project = tmp_path / "project"
+    attic = project / "_knowledge" / "attic"
+    attic.mkdir(parents=True)
+    os.chmod(attic, stat.S_IREAD)
+
+    analysis = migration.TemplateAnalysis(
+        desired={},
+        desired_hashes={},
+        sightings=set(),
+        paths_seen=set(),
+    )
+
+    def fake_load_template_analysis(*args, **kwargs):
+        return analysis, "test"
+
+    monkeypatch.setattr(migration, "load_template_analysis", fake_load_template_analysis)
+
+    plan = migration.build_plan(
+        tmp_path / "template",
+        project,
+        force=False,
+        use_cache=False,
+        cache_dir=tmp_path / "cache",
+        allow_temp_fallback=False,
+    )
+
+    try:
+        migration.apply_plan(plan, project, Console(color="never", stream=io.StringIO()))
+    finally:
+        if attic.exists():
+            os.chmod(attic, stat.S_IWRITE | stat.S_IREAD | stat.S_IEXEC)
+
+    assert not attic.exists()
+
+
+def test_cleanup_skip_reason_is_reported_for_nonempty_dir(tmp_path):
+    project = tmp_path / "project"
+    attic = project / "_knowledge" / "attic"
+    attic.mkdir(parents=True)
+    (attic / "keep.md").write_text("project-owned note\n", encoding="utf-8")
+    plan = Plan(
+        actions=[Action("CLEANUP", "_knowledge/attic", "remove if empty")],
+        ok_count=0,
+        ignored_count=0,
+        sightings_count=0,
+        sighted_paths_count=0,
+        desired_count=0,
+        cache_status="disabled",
+    )
+    stream = io.StringIO()
+
+    migration.apply_plan(plan, project, Console(color="never", stream=stream))
+
+    output = stream.getvalue()
+    assert "[WARN    ] _knowledge/attic (cleanup skipped: not empty)" in output
 
 
 def test_stale_template_attic_gitkeep_is_deleted_and_empty_dir_removed(

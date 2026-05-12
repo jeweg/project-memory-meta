@@ -23,6 +23,7 @@ import argparse
 import hashlib
 import os
 import pickle
+import stat
 import subprocess
 import sys
 import tempfile
@@ -225,6 +226,19 @@ LEGACY_RELOCATIONS = (
     ("_agents/working/", "_knowledge/materials/"),
     ("_agents/archive/", "_knowledge/archive/"),
     ("_agents/attic/", "_knowledge/archive/"),
+)
+STALE_EMPTY_DIRS = (
+    ".cursor/rules",
+    ".cursor",
+    "_agents/attic",
+    "_agents/archive",
+    "_agents/working",
+    "_agents",
+    "_archive",
+    "_attic",
+    "_knowledge/attic",
+    "_template-docs",
+    "_working",
 )
 
 
@@ -668,10 +682,10 @@ def add_move(
 
 
 def cleanup_dirs_for(deleted_paths: Set[str]) -> List[str]:
-    dirs: Set[str] = set()
+    dirs: Set[str] = set(STALE_EMPTY_DIRS)
     for rel in deleted_paths:
         dirs.update(parent_rels(rel))
-    return sorted(dirs, key=lambda value: value.count("/"), reverse=True)
+    return sorted(dirs, key=lambda value: (-value.count("/"), value))
 
 
 def build_plan(
@@ -1004,8 +1018,20 @@ def cleanup_empty_dir(project: Path, rel: str) -> str:
         return "already absent"
     if not target.is_dir():
         return "not a directory"
+    if is_link_or_junction(target):
+        return "symlink or junction"
     try:
         target.rmdir()
+    except PermissionError:
+        if any(target.iterdir()):
+            return "not empty"
+        try:
+            os.chmod(target, stat.S_IWRITE | stat.S_IREAD | stat.S_IEXEC)
+            target.rmdir()
+        except PermissionError:
+            return "access denied"
+        except OSError as exc:
+            return exc.strerror or "remove failed"
     except OSError:
         return "not empty"
     return "removed"
@@ -1059,6 +1085,11 @@ def apply_plan(plan: Plan, project: Path, console: Console | None = None) -> Non
             result = cleanup_empty_dir(project, action.path)
             if result == "removed":
                 output.write(f"  {output.action('CLEANUP')} {output.path(action.path)}")
+            elif result not in {"already absent"}:
+                output.write(
+                    f"  {output.action('WARN')} {output.path(action.path)} "
+                    f"(cleanup skipped: {result})"
+                )
 
 
 def agent_reference_sweep_prompt() -> str:
