@@ -23,8 +23,9 @@ the proposition. Everything explanatory lives here instead.
   shape.
 * `tests/` -- focused pytest coverage for the standalone migration
   script.
-* `requirements.txt` -- lightweight dependency list for local tool
-  and test runs. This repo is intentionally not a Python package.
+* `tools/requirements.txt` -- lightweight dependency list for local
+  tool and test runs. This repo is intentionally not a Python
+  package.
 
 ## Local setup
 
@@ -33,7 +34,7 @@ tool/test dependencies:
 
 ```powershell
 python -m venv .venv
-.\.venv\Scripts\python.exe -m pip install -r requirements.txt
+.\.venv\Scripts\python.exe -m pip install -r tools\requirements.txt
 .\.venv\Scripts\python.exe -m pytest tests
 ```
 
