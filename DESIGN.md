@@ -1,0 +1,674 @@
+# Project Memory -- Design
+
+Why the template is shaped the way it is. Each section captures one
+decision: what was chosen, what was considered, why. Where useful,
+sections carry a freshness marker (`(updated YYYY-MM-DD)`) so adopters
+can tell which decisions have been revisited recently.
+
+This file is read by maintainers, contributors, and adopters who want
+to understand the template's rationale. It is not read by agents
+working inside projects derived from the template; those agents read
+`AGENTS.md` in the template repo.
+
+---
+
+## Two-repo split (updated 2026-05-12)
+
+The template ships in one repo (`project-memory`). This meta
+information lives in another (`project-memory-meta`). The
+repos are paired but independent: the template repo is what gets
+copied into new projects; the meta repo travels with maintainers and
+adopters who want the why.
+
+Three architectures were considered:
+
+* Single repo, repo-as-template (the original setup). README and
+  design docs at the root, all template files at the root, post-clone
+  cleanup deletes README plus any `_template-docs/` folder. This is
+  GitHub's "Use this template" model. Pros: one-click adoption on
+  GitHub. Cons: every line of design rationale is debt at copy time;
+  the README ends up doing two jobs (marketing for browsers,
+  instructions for users) and feels heavy in either role; ceiling on
+  how much meta can live alongside the template before the root view
+  starts to look elaborate.
+* Single repo, template-as-subdir (cookiecutter / copier / vite /
+  CRA / dotnet new style). Repo root holds docs and meta; a
+  `template/` subdir holds the files to copy; usage is "copy
+  `template/` contents." Pros: unlimited room for docs, no deletion
+  debt. Cons: first impression on a repo browse is "this looks like
+  an elaborate meta-project," not "this is a slim template" -- the
+  visual weight at the root works against adoption.
+* Two repos: lean template, separate meta (chosen). Pros: template
+  repo visually matches its purpose (slim); meta repo has unlimited
+  room for docs without leaking into adopters' projects; first
+  impression on either repo matches its actual content. Cons: two
+  repos to maintain, cross-link discipline required.
+
+The two-repo split was chosen because the template's strongest signal
+is its minimal surface. A new viewer should land on the template repo
+and see four or five top-level entries -- a slim README, AGENTS.md,
+`_knowledge/`, and the auxiliaries -- and immediately understand the
+proposition. Hosting design rationale in the same repo dilutes that
+signal even when the rationale lives in a deletable subdirectory; the
+GitHub/GitLab tree view shows it. A separate repo keeps the signal
+clean.
+
+GitHub's "Use this template" button was not optimized for; corporate
+GitLab is the primary distribution path and lacks an equivalent
+mechanism anyway. Adopters on GitHub clone, delete `.git/`, delete
+the slim README, and start. That is two manual steps; no installer is
+shipped.
+
+---
+
+## Artifact-forward root, meta in `_knowledge/` (updated 2026-05-12)
+
+The repository root of an adopter's project is intended to look like
+a normal project: a README, a build manifest if applicable, `src/`,
+`tests/`, and so on. All meta -- the curated knowledge layer,
+materials, optional helpers -- lives under `_knowledge/`.
+
+The dominant failure mode of long-running AI-assisted projects is
+stranded meta. Code gets versioned somewhere (GitLab, GitHub); meta
+gets parked in a personal OneDrive folder or scattered notes
+alongside a non-versioned clone; the two diverge the moment the code
+becomes the authoritative checkout. A clone gives the next
+contributor only the artifact, not the reasoning. An agent starting
+in that clone has no project history to draw on. Whatever the
+previous contributor (or previous agent session) understood, tried,
+rejected, or pinned down -- gone, or at best searchable on the wrong
+machine.
+
+Putting meta inside `_knowledge/` keeps it in the same repo as the
+code, so it travels with every clone, every machine, every new
+contributor, every fresh agent session, without dominating the root
+view that consumers and casual readers see. Nothing is stranded
+outside the repo. Nothing has to be reconstructed from chat history.
+
+Knowledge-heavy projects break the "artifact-forward root" symmetry
+intentionally: when the project's deliverable is itself a knowledge
+namespace (a wiki, a topic-specific knowledge base, a research
+synthesis), the deliverable lives inside `_knowledge/materials/`.
+That is the design point, not a violation. The artifact-forward root
+principle still applies in spirit -- consumers landing on the repo
+see a normal-looking project at the root -- it is just that the
+"product" they are interested in lives one directory in.
+
+---
+
+## Forgiving minimal structure (updated 2026-05-12)
+
+The template imposes the smallest amount of structure that delivers
+value, and the structure it does impose is forgiving.
+
+Required surface: a few curated-layer files (`STATE.md`, plus
+`IDENTITY.md` and `VISION.md` when introduced), a `materials/`
+directory, an `INDEX.md` keyword file, and an `OVERVIEW.md`
+external-facing description. Everything else is convention.
+
+Contents are plain markdown -- no YAML frontmatter, no required
+fields, no schemas to validate. Freshness markers are inline
+annotations (`(updated YYYY-MM-DD)`), not parseable metadata. Section
+headings are descriptive prose, not enums. Keyword lists are
+comma-separated text, not structured arrays.
+
+This buys two things. First, low authoring overhead -- agents and
+humans write markdown without thinking about format compliance.
+Second, resilience to partial failure. If an agent crashes mid-edit,
+a typo creeps in, or content lands somewhere a strict parser would
+reject, the file remains readable. The next agent or human picks up
+where the last one left off; the worst case is one section
+incomplete, not the whole document unparseable.
+
+When extending the template (a new convention, a new file, a new
+role marker), this principle is the test: does the new structure
+survive partial agent failure? If a malformed instance breaks the
+file's usefulness, the structure is too tight. Prefer plain markdown
+sections that tools can parse opportunistically over schemas that
+tools must validate.
+
+---
+
+## Structure over procedure (updated 2026-05-12)
+
+`AGENTS.md` tells the AI what the workspace looks like and what the
+authority rules are, but not step-by-step how to perform every task.
+Current LLMs handle judgment calls -- what to update, how to split a
+topic, what granularity to use -- well enough that specifying
+procedures for these things adds friction without improving results.
+
+If a contributor is tempted to add detailed procedural instructions
+to `AGENTS.md`, the test is whether the model already does the right
+thing without them. Usually it does. The cases where it does not are
+specific enough that they belong in skill files (`SKILL.md`), not in
+the always-on rules.
+
+The corollary: every paragraph added to `AGENTS.md` is paid for in
+context tokens on every agent turn for every adopter. Procedural
+material that pays its way must clear a high bar. Most does not.
+
+---
+
+## Bounded curated layer: STATE / IDENTITY / VISION (updated 2026-05-12)
+
+The curated layer is bounded: STATE.md by default, with optional
+IDENTITY.md and VISION.md as a fixed extension. Not a wiki. This
+eliminates the hardest problems in multi-page systems: inter-page
+consistency, update ambiguity (which pages need changing?), and
+ontology drift (page categories that blur over time). The tradeoff
+is a natural ceiling on volume. One project per workspace, three
+documents max in the curated layer.
+
+The cap at three is deliberate.
+
+Two would be too few. Mixing operational state with architectural
+worldview in one document creates a hot list that keeps growing past
+its limits and eventually obscures what is actually hot. The lift
+from STATE to IDENTITY when STATE's hot list drifts is the empirical
+moment at which a second tier earns its existence.
+
+Four or more starts to recreate wiki-style consistency problems.
+Three is the smallest split where each tier has a distinct role
+(operational / binding / aspirational) and each has a distinct update
+cadence (continuous / rare / occasional). Adding a fourth would
+require an equally clean role and cadence distinction, which has not
+surfaced in practice.
+
+IDENTITY.md and VISION.md are explicitly earned -- introduced
+manually when the project shows the cues, not by default. Eager
+IDENTITY.md gets filled with what someone THINKS the project is,
+becomes hard to renegotiate, and ends up either ignored or actively
+harmful. VISION.md similarly tends to fill with speculation when
+premature. Their absent state is doing real work: it tells the agent
+"you do not need to read this; it does not exist yet."
+
+If a project genuinely outgrows the curated cap, the next step is
+splitting into per-project workspaces, not adding a fourth tier. See
+"If a project outgrows this template" below.
+
+---
+
+## Materials namespace and OVERVIEW.md (updated 2026-05-12)
+
+`_knowledge/materials/` is the project's working knowledge namespace.
+It holds two kinds of files:
+
+* Working files (lowercase-named, with optional `YYYY-MM-DD-` prefix
+  for event-anchored notes like meeting minutes or handoffs):
+  exploration, chat dumps, in-progress notes, session summaries,
+  handoffs, and -- for knowledge-heavy projects -- durable knowledge
+  artifacts (sources, syntheses, entities) that form the project's
+  deliverable content.
+* Canonical artifacts (UPPERCASE) describing the namespace:
+  `INDEX.md` and `OVERVIEW.md`.
+
+`INDEX.md` is internal-facing: a per-file keyword index that lets
+agents inside the project find relevant material without reading
+everything. `OVERVIEW.md` is external-facing: a one-paragraph
+description of what the project knows, plus a project-level keyword
+list and a coverage section. It is the announcement that lets
+external agents and MCP servers discover the project exists and
+decide whether to ask it about specific topics. OVERVIEW.md is an
+announcement, not a license to serve `materials/` wholesale --
+whether and how to expose any specific file is a separate decision
+the project makes when it has decided what is safe to share, with
+whatever filtering it then designs.
+
+OVERVIEW.md describes only `materials/`, not the curated layer
+(STATE, IDENTITY, VISION). The curated layer is internal scaffolding
+and is not externally exposed. This separation matters: an external
+agent should learn what the project knows without learning the
+project's internal worldview, operational state, or ambitions.
+
+Until 2026-05-12, OVERVIEW.md was treated as "earned" alongside
+IDENTITY.md and VISION.md. That was wrong. OVERVIEW.md serves an
+audience that arrives BEFORE accumulation -- a placeholder ("this
+project is just starting, here is what it will cover") is itself
+useful information for an external agent deciding whether to query
+the project. As of 2026-05-12, it is always present, shipped
+pre-created with a default banner, and filled by the agent on first
+session.
+
+The asymmetry stands: STATE / INDEX / OVERVIEW are always present
+(shipped pre-created); IDENTITY / VISION are earned (introduced
+manually when warranted).
+
+---
+
+## Single discontinuation channel: `_knowledge/archive/` only (updated 2026-05-12)
+
+Earlier versions of the template described two discontinuation
+channels for materials files:
+
+* `_knowledge/archive/` -- materials whose insights have been fully
+  absorbed into the curated layer, plus raw source material that
+  backs the summaries. Agents read it only when they need original
+  detail a summary does not cover.
+* `_knowledge/attic/` -- discontinued work that "may resume or be
+  compared against later". Paused designs, deprecated approaches.
+  Agents were told not to read it proactively and not to surface
+  its contents unless the user explicitly asked.
+
+The attic tier was removed. Reasoning:
+
+* The distinction between "consumed and absorbed" (archive) and
+  "parked but might resume" (attic) is real but subtle, and never
+  paid off in practice. The project that drove the heaviest
+  use of this template's first months never resurrected anything
+  from attic; in practice work either gets archived (insights
+  promoted, raw source kept for reference) or deleted, never
+  parked-and-revived.
+* The "agents do NOT read attic proactively" rule had to live in
+  every agent's mental model just to avoid an action it would
+  mostly not take anyway. The cost (a paragraph in AGENTS.md and
+  a soft-skip behavior every agent has to internalize) outweighed
+  the benefit (a use case that never materialized).
+* Shipping a tier as a template default is a strong endorsement
+  that adopters should plan around it. Endorsing a tier whose
+  utility we couldn't validate even in the test project was the
+  wrong call.
+
+A project that develops a real need for a parked-work tier later
+can reintroduce it locally without template support. The template
+no longer presumes the need.
+
+The remaining channel, archive, keeps its dual role: absorbed
+materials live there alongside raw source material that supports
+the summaries. Agents access archive on demand, not proactively,
+and the "agents do not move files into archive themselves" rule
+remains -- moves are a user decision, surfaced by the agent
+during consolidation.
+
+---
+
+## Materials filenames carry no required date prefix (updated 2026-05-12)
+
+Earlier versions of `AGENTS.md` told agents to name every working
+file `YYYY-MM-DD-short-description.md` and described the date prefix
+as the materials freshness signal. That rule has been dropped. The
+current rule asks for descriptive lowercase names with no required
+pattern, and treats a date prefix as optional (useful only when the
+file is anchored to a specific event whose date is genuinely
+meaningful -- a meeting transcript, a dated newsletter capture, a
+session handoff).
+
+The reason is that the original "filename is the freshness signal"
+claim was wrong for the kind of file that benefits most from a name
+in the first place. For one-shot captures (raw sources, session
+handoffs) the date is honest: the file is anchored to an event, the
+content is fixed, and the date in the name and the event date agree
+forever. For evolving documents (entity-style notes, synthesis
+notes, design write-ups) the date in the name records when the file
+was created, not when its content was last meaningful. A note named
+`2026-01-04-tooling-overview.md` whose content was substantially
+rewritten in May tells the reader "January" twice -- once in the
+filename and once in any inline marker -- and the filename is wrong.
+The longer such a file lives, the more misleading its name becomes.
+
+Two alternatives were considered:
+
+* Universal date prefix (the original rule). Pros: one rule, easy
+  to enforce, every filename sorts chronologically by accident. Cons:
+  see above -- the date is misleading for living documents, which
+  are the highest-value files in many projects. Also encourages the
+  habit of treating the filename as a freshness check, which fails
+  silently.
+* Role-specific date prefix (e.g. `source-*` and `handoff-*` are
+  dated, `entity-*` and `synthesis-*` are not). Pros: each filename
+  shape is honest about what it represents. Cons: presupposes a
+  role-prefix convention. The earlier `AGENTS.md` mentioned role
+  prefixes as one option; in practice they are project-specific
+  (the AI tools knowledge base uses them; many projects do not).
+  Baking role-specific naming into the template imposes a
+  convention adopters may not want.
+
+The chosen rule is the most permissive of the three: name files
+descriptively, optionally prefix a date when the date is genuinely
+meaningful, otherwise omit it. Inline `(updated YYYY-MM-DD)` markers
+on the title handle freshness for revised content. Projects that
+want stricter conventions (role prefixes, mandatory dates for some
+file types, etc.) layer them on top in their own `AGENTS.md`
+overlay; the template does not prescribe them.
+
+Migration cost for existing adopters: zero. Already-dated filenames
+keep working; nothing forces a rename. The change is in what the
+template asks new files to look like, not in what existing files
+must look like. A project that has accumulated `YYYY-MM-DD-`
+filenames can keep them, rename selectively, or migrate wholesale
+-- whichever fits.
+
+---
+
+## Knowledge persistence across sessions (updated 2026-05-12)
+
+Agent chats are typically ephemeral. They hit context limits, get
+abandoned, and -- depending on the tool -- may not even live with the
+project files (some tools store chat history on the host machine, so
+a project accessed from multiple machines effectively starts each
+session from a blank slate). The materials layer
+(`_knowledge/materials/`) is the mechanism for getting knowledge out
+of a chat and into the project before that happens, so understanding
+is never trapped inside a single session.
+
+This shifts the operational default. When an agent is unsure whether
+a finding belongs in the curated layer, the right move is to drop a
+materials file -- the cost of a messy file that gets archived later
+is much smaller than the cost of knowledge lost when the chat ends.
+The keyword index (`_knowledge/materials/INDEX.md`) is what makes
+this work without future agents getting buried; every materials file
+lives behind a few keywords that future agents grep before reading
+anything.
+
+Materials do not need to pass any durability test. Session summaries,
+debug notes, ideas that may not pan out, and handoffs for future
+agents are all valid even if they will be obsolete in a week.
+Anything worth not losing is worth a materials file.
+
+---
+
+## The AI is a maintainer, not a retriever (updated 2026-05-12)
+
+The template positions the AI's role as continuously maintaining a
+knowledge artifact, not just answering questions from context. This
+is a deliberate framing that affects behavior: agents default to
+updating STATE.md (or dropping a materials file when in doubt) rather
+than producing standalone answers that evaporate when the chat ends.
+
+The phrasing in `AGENTS.md` reflects this. "Your primary job in this
+workspace is to keep knowledge from getting lost across short-lived
+agent sessions" is the opening line for a reason: it sets the agent's
+default mode to maintenance. Findings flow into files; files survive
+sessions; the next agent inherits a working artifact rather than a
+chat scrollback.
+
+---
+
+## Ship defaults vs. bootstrap from skeleton (updated 2026-05-12)
+
+Knowledge files (`STATE.md`, `materials/INDEX.md`,
+`materials/OVERVIEW.md`) ship pre-created in the template repo, with
+default content guarded by a "this is a template default" banner.
+The agent detects the banner on first session, interviews the user,
+and replaces the default content -- removing the banner as part of
+the replacement.
+
+Considered alternatives:
+
+* Bootstrap from inline skeleton (the original setup). `AGENTS.md`
+  contained the STATE.md skeleton as embedded prose; the agent
+  created the file on first session if it did not exist. Pros:
+  AGENTS.md is the single source of truth for the skeleton. Cons:
+  the skeleton lived in two places (AGENTS.md and the actual file
+  once bootstrapped), which drifted; AGENTS.md grew long; the
+  "STATE.md does not exist" trigger required a file-existence check
+  rather than a content check.
+* `{{PROJECT_NAME}}` token markers. Use Mustache-style placeholders
+  in the default content; agent's rule: replace any token. Pros:
+  compact, machine-detectable. Cons: tokens are easy to overlook
+  when an agent fills a section -- a single forgotten token is
+  silent drift, and humans reading the file see "weird syntax" not
+  "this is a placeholder."
+* Sentinel banners (chosen). A banner block at the top of each
+  pre-shipped file: `> NOTE: This is template default content...`
+  Pros: salient instructional text, hard for the agent to overlook,
+  also serves as documentation for any human reader; one rule covers
+  every pre-shipped file. Cons: requires the agent to remember to
+  remove the banner when filling.
+
+Banners chosen for salience and uniformity. The rule in `AGENTS.md`
+collapses to "if a knowledge file still carries its template default
+banner, treat the workspace as unbootstrapped, interview the user,
+replace the default content, and remove the banner." Inline skeletons
+leave AGENTS.md and live in the actual files where they belong.
+
+The asymmetry around which files ship pre-created vs. which remain
+earned (STATE / INDEX / OVERVIEW pre-created; IDENTITY / VISION
+earned) is documented under "Bounded curated layer" and "Materials
+namespace and OVERVIEW.md" above.
+
+---
+
+## Mechanical validation: `_knowledge/check.py` (updated 2026-05-12)
+
+`AGENTS.md` describes a small number of rules as "this is not
+optional" -- the rules whose violation breaks future agents
+silently rather than visibly. The two that matter most are
+`INDEX.md` membership for working files and bootstrap state of the
+pre-shipped knowledge files. The template ships a small advisory
+Python script (`_knowledge/check.py`) that verifies both.
+
+What it checks:
+
+* Bootstrap state of `_knowledge/STATE.md` and
+  `_knowledge/materials/OVERVIEW.md`. If the sentinel banner is
+  still present, the file is flagged as unbootstrapped. If the
+  banner is gone but `<...>` placeholder text or unfilled
+  `YYYY-MM-DD` markers remain, the file is flagged as broken
+  bootstrap. The placeholder regex requires whitespace inside the
+  brackets so prose forms like `<name>` or `<thing>` (path patterns,
+  generic identifiers) are not false-positive flagged.
+* `INDEX.md` membership. Lists working files in
+  `_knowledge/materials/`, parses `## <filename>` headings out of
+  `INDEX.md`, diffs the sets. Reports both directions: files
+  present without an entry (missing) and entries pointing at files
+  no longer present (stale).
+
+What it does not check. Anything that requires meaning is out of
+scope by design: whether the hot list still reflects current
+priorities, whether OVERVIEW.md still describes the namespace's
+actual shape, whether freshness markers are honest, whether
+materials files have the role they purport to. Those stay agent
+responsibilities prompted by `AGENTS.md`'s audit guidance.
+
+What it does not modify. Findings only. Exits 0 if clean, 1 if
+findings, 2 on fundamental error. The user or agent fixes findings
+deliberately. Missing files (the case where a pre-shipped knowledge
+file has been deleted) are reported with a recovery hint pointing
+at `git checkout HEAD -- <path>` or copying from the template
+repo, but the script does not attempt the recovery itself; see
+"Considered alternatives" below for why.
+
+A note on running the script in the template repo itself. The two
+pre-shipped files (`STATE.md` and `materials/OVERVIEW.md`) ship
+with sentinel banners declaring them template default content. The
+script flags both as unbootstrapped. That is the correct outcome
+for the pristine template, not a bug; the script is intended for
+adopter projects after bootstrap. In the template repo it will
+always be red.
+
+A note on Python availability. `check.py` is the template's only
+non-markdown asset, and Python is not a hard project dependency --
+adopters might be working in repos where Python is not installed
+or not on PATH. `AGENTS.md`'s validation section explicitly tells
+agents to skip the script in that case rather than try to install
+Python; the script automates rules that an agent can also verify
+by manual inspection. Standardizing on the `python3` command in
+the documented invocation (with a parenthetical fallback to
+`python` for systems that alias it that way) avoids the trap of
+the Python 2 / Python 3 split on older systems and the Microsoft
+Store install stub on Windows machines without Python.
+
+Considered alternatives:
+
+* Add markdown link integrity checks. Useful generally -- every
+  `[text](relative/path)` link should resolve. But "every link must
+  resolve" is not a template-level invariant; it is a generic
+  markdown-maintenance concern. Including it would expand the
+  script past what `AGENTS.md` requires, and adopters who want it
+  can layer a markdown linter on top. Out of scope.
+* Self-heal on accidental deletion by embedding template defaults
+  in the script and recreating missing files. Briefly implemented
+  and then reverted: it traded a narrow recovery convenience (rare
+  case where git history did not have the file) for a permanent
+  duplication and sync rule (every pre-shipped knowledge file would
+  exist in two places, the actual file and a string constant in
+  `check.py`, which would have to be kept in sync by hand on every
+  edit). Git already handles the common case (`git checkout HEAD --
+  <path>`); the rare case is rare enough that the duplication cost
+  is not worth paying. The script reports missing files with a
+  recovery hint and leaves the recovery to git or to manual copy.
+* Ship a pre-commit hook that runs the script and refuses commits
+  with findings. Useful but adds a second mechanism (hook installer,
+  `.githooks/pre-commit`, install/uninstall flow). The script
+  alone is enough for an agent or human who chooses to run it; the
+  hook is hardening that individual projects can adopt on top. The
+  template stays minimal.
+* Skip the script entirely. Strengthen `AGENTS.md`'s language about
+  INDEX hygiene instead. Lower implementation cost, but the silent
+  failure mode is exactly the case where stronger language does
+  not help -- the agent that forgot the entry will not re-read the
+  rule. Mechanical detection is the actual lever.
+
+The chosen scope is the minimum that converts silent failures into
+visible findings: two checks, no restoration, no link checking, no
+hook. Around 165 lines of Python (most of it the docstring and the
+regex/comment for the placeholder check), no dependencies beyond
+stdlib. The template is now "six markdown files plus one script",
+which preserves the slim first impression (the script is in
+`_knowledge/`, not at the root) while removing the highest-cost
+silent-failure modes from the project.
+
+This is the template's first ship-script. Crossing that line was
+not free -- it widens the surface from purely-markdown to "markdown
+plus one Python file" and adds executable behavior with its own
+maintenance cost. The justification is that the rules being checked
+are ones I personally violated multiple times during the early
+months of building this template's first real project; mechanical
+detection is what shipped to fix the actual failure mode I
+observed, not a hypothetical one.
+
+---
+
+## Tool compatibility (updated 2026-05-12)
+
+`AGENTS.md` is the convergent standard for agent always-on rules and
+is what this template treats as canonical. Tools that read it
+natively work with no extra setup; tools that need a redirect get a
+small import file.
+
+* Cursor (3.2.1+): reads `AGENTS.md` natively from the project root.
+  No extra setup. Older Cursor versions may need a `.cursor/rules/`
+  rule pointing at `AGENTS.md`; the template does not ship one.
+* Codex CLI (OpenAI): reads `AGENTS.md` natively, walking from the
+  project root upward, plus a global `~/.codex/AGENTS.md` if present.
+  No extra setup.
+* Claude Code (Anthropic): reads `CLAUDE.md` natively. The template
+  ships a `CLAUDE.md` containing one line, `@AGENTS.md`, which Claude
+  Code interprets as "import the contents of AGENTS.md as part of my
+  rules." `CLAUDE.md` and `AGENTS.md` stay synchronized
+  automatically; only `AGENTS.md` is edited.
+* Other tools: add the equivalent of "always read `AGENTS.md` first"
+  in whatever mechanism the tool provides.
+
+Cross-tool composition of rules from multiple files was tested
+empirically on 2026-05-11 in an unrelated project. Findings:
+
+* `@`-import semantics inside `AGENTS.md` (e.g. `@parts/extra.md` in
+  `AGENTS.md`) are honored only by Claude Code. Cursor 3.x and Codex
+  26.x treat the directive as literal text. Implication:
+  multi-file always-on rule composition is a build-time concern
+  (concatenate sources into a single `AGENTS.md`), not a runtime
+  concern. The template ships a single `AGENTS.md` for this reason.
+* Skill descriptions (the `description:` field in a `SKILL.md`
+  YAML frontmatter) are treated as binding always-on guidance by
+  Cursor, Codex CLI, and Claude Code on every turn -- not just as
+  selection metadata. Implication: skills are a viable cross-tool
+  surface for always-on rules that cannot live in a shared
+  `AGENTS.md` (e.g. tool-specific or per-clone overrides). The
+  template does not currently use this pattern, but contributors
+  extending the template should know it exists.
+
+The full empirical record (test setup, marker canaries, results per
+tool and model) lives in the AI-tools-at-NVIDIA project where the
+testing was conducted; this section captures only the conclusions
+that inform the template.
+
+---
+
+## Karpathy LLM Wiki comparison (updated 2026-05-12)
+
+Andrey Karpathy proposed (April 2026) an LLM-maintained wiki as a
+persistent knowledge layer over raw source documents. His design and
+this template share the same core conviction: stop reconstructing
+understanding from scratch every session, and maintain a living
+knowledge artifact instead.
+
+Shared:
+
+* Persistent synthesis as the central artifact, not ephemeral chat.
+* Raw sources kept separate from curated knowledge.
+* A schema file (`AGENTS.md`) that governs how the LLM maintains the
+  knowledge layer.
+* Rewrite-in-place rather than append-only updates.
+* Freshness tracking on sections.
+* Proactive maintenance -- the agent flags staleness, contradictions,
+  and drift.
+* Plain markdown, inspectable and editable, version-controlled.
+
+Differences:
+
+* Karpathy uses a multi-page wiki with cross-linked entity, concept,
+  and synthesis pages. This template defaults to a single STATE.md,
+  with optional IDENTITY.md and VISION.md as a fixed-size extension.
+  This avoids inter-page consistency problems and ontology drift at
+  the cost of a natural ceiling on volume.
+* Karpathy defines ingest as a first-class automated operation (new
+  source arrives, LLM updates 10-15 pages). This template's workflow
+  is conversation-driven -- the human controls the pace. This trades
+  systematic coverage for tighter editorial control, which matters
+  when "sources" are live code analysis or live discussions rather
+  than static documents.
+* This template adds a materials layer (`_knowledge/materials/`) as
+  a sanctioned messy staging area. Karpathy's design has no
+  equivalent; material goes straight into the wiki.
+* This template adds a Hot List for rapid re-orientation. Karpathy
+  has no equivalent.
+* This template adds an explicit audit workflow (check
+  contradictions, staleness, dead references). Karpathy's "lint"
+  concept is similar but broader -- it also covers orphan pages and
+  missing cross-links, which are multi-page wiki concerns.
+
+Deliberately not adopted from Karpathy:
+
+* Formal page taxonomy (entity / concept / comparison pages). Current
+  LLMs already handle document granularity well without being told
+  what page types exist. Imposing a taxonomy adds friction without
+  solving a real problem at this scale.
+* `log.md` as a changelog. Version control already provides history.
+  A separate log file is maintenance overhead for information rarely
+  consulted.
+* Immutable / mutable document type distinction. Content itself
+  signals what should and should not be rewritten (a meeting
+  transcript vs. a synthesis).
+* Multi-page wiki structure as a default. Correct for large
+  cross-domain knowledge bases, but trades the context-size problem
+  for a harder context-selection problem (which of 500 pages need
+  updating?). A bounded curated layer plus a flat materials namespace
+  eliminates that ambiguity.
+* Write-back from queries as an automatic workflow. Karpathy says
+  valuable answers should become wiki pages. This template's agents
+  are instructed to default to updating STATE.md with findings,
+  which covers most of the same ground.
+
+---
+
+## If a project outgrows this template (updated 2026-05-12)
+
+The natural evolution path if a single STATE.md becomes unwieldy:
+
+* First, introduce IDENTITY.md and VISION.md as described in the
+  bounded curated layer section. This handles a deepening single
+  project: architectural identity and long-term ambitions get their
+  own homes, and STATE.md returns to operational state only.
+* If the workspace genuinely contains multiple projects, split into
+  per-project STATE-`<name>`.md files (or per-project subdirectories
+  under `_knowledge/` with their own three-document knowledge layer).
+  Add a top-level `_knowledge/STATE.md` that summarizes all projects
+  (a few lines each). Agents read the top-level state first, then
+  load the relevant project.
+
+This gives bounded context per session without the multi-page
+consistency problem. Beyond that, retrieval infrastructure (keyword
+search, semantic search) over the curated knowledge layer becomes
+necessary regardless of organizational pattern, and the template's
+job is done.

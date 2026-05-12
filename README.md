@@ -1,0 +1,57 @@
+# Project Memory -- Meta
+
+This is the meta repo for the **project-memory** template project.
+It holds the design rationale, decision log, and migration history
+for the template -- everything a
+maintainer or curious adopter wants to know that does not belong
+inside a fresh project derived from the template.
+
+The template repo itself stays slim by design: a short `README.md`,
+an `AGENTS.md`, the `_knowledge/` skeleton, and not much else. That
+slim surface is the first thing a viewer sees, and it should match
+the proposition. Everything explanatory lives here instead.
+
+## Files
+
+* `DESIGN.md` -- design rationale. Why the template is shaped the way
+  it is, decisions that were considered and rejected, principles that
+  guide future changes. Sections per topic, freshness-marked.
+* `CHANGELOG.md` -- breaking changes to the template, dated, with
+  migration notes for adopters of earlier versions.
+* `tools/migrate-template-shape.py` -- standalone migration script
+  for moving older Project Memory workspaces to the current template
+  shape.
+* `tests/` -- focused pytest coverage for the standalone migration
+  script.
+* `requirements.txt` -- lightweight dependency list for local tool
+  and test runs. This repo is intentionally not a Python package.
+
+## Local setup
+
+Create a repo-local virtual environment and install the lightweight
+tool/test dependencies:
+
+```powershell
+python -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -r requirements.txt
+.\.venv\Scripts\python.exe -m pytest tests
+```
+
+Run the migration script directly:
+
+```powershell
+.\.venv\Scripts\python.exe tools\migrate-template-shape.py --template ..\project-memory --project <project>
+```
+
+## Why the split
+
+The template's strongest signal is its minimal surface. A new viewer
+landing on the template repo sees four or five top-level entries and
+immediately understands the proposition. Hosting design rationale in
+the same repo dilutes that signal even when the rationale lives in a
+deletable subdirectory; the GitHub/GitLab tree view shows it. A
+separate meta repo keeps the template's first impression clean while
+preserving everything explanatory in a place a maintainer can find.
+
+See `DESIGN.md` -> "Two-repo split" for the full reasoning,
+including the alternatives that were considered.
