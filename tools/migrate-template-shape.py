@@ -205,6 +205,11 @@ SKIP_DIR_NAMES = {
 }
 CACHE_SCHEMA_VERSION = 3
 PROMPT_BLOCK_MARKER = "=" * 21
+PRE_SHIPPED_KNOWLEDGE_FILES = {
+    "_knowledge/STATE.md",
+    "_knowledge/materials/INDEX.md",
+    "_knowledge/materials/OVERVIEW.md",
+}
 PRE_GIT_TEMPLATE_HASHES = {
     ".cursor/rules/follow-agents-md.mdc": (
         "beb528e961557fae7126bc70b05c37affaf48cce1e569a9c5284d5ce144032b7"
@@ -1092,8 +1097,42 @@ def apply_plan(plan: Plan, project: Path, console: Console | None = None) -> Non
                 )
 
 
-def agent_reference_sweep_prompt() -> str:
-    return """Please do a post-migration consistency sweep for this Project Memory workspace. Search the entire workspace, not only `_knowledge/`, for stale references to legacy template paths and update only references that clearly point to renamed project memory locations.
+def created_pre_shipped_knowledge_files(plan: Plan) -> List[str]:
+    created = {
+        action.path
+        for action in plan.actions
+        if action.kind == "CREATE" and action.path in PRE_SHIPPED_KNOWLEDGE_FILES
+    }
+    return sorted(created)
+
+
+def agent_reference_sweep_prompt(created_knowledge_files: Sequence[str] = ()) -> str:
+    created_files = list(created_knowledge_files)
+    lines = ["Please do a post-migration consistency sweep for this Project Memory workspace."]
+
+    if created_files:
+        lines.extend(
+            [
+                "",
+                "The migration created these pre-shipped knowledge files from template defaults:",
+                "",
+            ]
+        )
+        lines.extend(f"* `{path}`" for path in created_files)
+        lines.extend(
+            [
+                "",
+                "Populate each from the actual project context and remove any template default banner or placeholder content.",
+            ]
+        )
+        if "_knowledge/materials/OVERVIEW.md" in created_files:
+            lines.append(
+                "In particular, make sure `OVERVIEW.md` describes what this project's materials know now; do not leave it as generic template text."
+            )
+
+    lines.append(
+        """
+Then search the entire workspace, not only `_knowledge/`, for stale references to legacy template paths and update only references that clearly point to renamed project memory locations.
 
 Apply these mappings where they preserve meaning:
 
@@ -1114,19 +1153,27 @@ Report:
 * mappings applied;
 * ambiguous matches left for review;
 * whether any freshness markers were changed, and why."""
+    )
+    return "\n".join(lines)
 
 
-def print_agent_reference_sweep_advisory(console: Console) -> None:
+def print_agent_reference_sweep_advisory(
+    console: Console,
+    created_knowledge_files: Sequence[str] = (),
+) -> None:
     console.write()
     console.heading("Recommended follow-up:")
-    console.write(
-        "Ask an agent to sweep this workspace for stale path references and "
-        "knowledge-layer inconsistencies."
-    )
+    if created_knowledge_files:
+        console.write(
+            "Ask an agent to populate the created default knowledge files and "
+            "sweep this workspace for stale path references."
+        )
+    else:
+        console.write("Ask an agent to sweep this workspace for stale path references.")
     console.write()
     console.write(f"Use this prompt: {PROMPT_BLOCK_MARKER}>")
     console.write()
-    console.write(console.style(agent_reference_sweep_prompt(), "review"))
+    console.write(console.style(agent_reference_sweep_prompt(created_knowledge_files), "review"))
     console.write()
     console.write(f"<{PROMPT_BLOCK_MARKER} end prompt")
 
@@ -1254,7 +1301,7 @@ def main(argv: Sequence[str] | None = None, *, prog: str | None = None) -> int:
     console.heading("Applying planned CREATE/MOVE/DELETE actions...")
     apply_plan(plan, project, console)
     console.success("Done.")
-    print_agent_reference_sweep_advisory(console)
+    print_agent_reference_sweep_advisory(console, created_pre_shipped_knowledge_files(plan))
     return 0
 
 

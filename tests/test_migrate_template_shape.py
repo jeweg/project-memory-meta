@@ -98,6 +98,17 @@ def test_agent_reference_sweep_prompt_includes_project_memory_mappings():
     assert "ambiguous matches" in prompt
 
 
+def test_agent_reference_sweep_prompt_calls_out_created_overview():
+    prompt = migration.agent_reference_sweep_prompt(
+        ["_knowledge/materials/OVERVIEW.md"]
+    )
+
+    assert "_knowledge/materials/OVERVIEW.md" in prompt
+    assert "created these pre-shipped knowledge files" in prompt
+    assert "template default banner" in prompt
+    assert "do not leave it as generic template text" in prompt
+
+
 def test_legacy_attic_collapses_into_archive():
     assert migration.legacy_target_for("_attic/parked.md") == "_knowledge/archive/parked.md"
     assert migration.legacy_target_for("_agents/attic/parked.md") == (
@@ -398,6 +409,20 @@ def test_reference_sweep_advisory_prints_prompt():
     assert "post-migration consistency sweep" in output
 
 
+def test_reference_sweep_advisory_mentions_created_overview():
+    stream = io.StringIO()
+
+    migration.print_agent_reference_sweep_advisory(
+        Console(color="never", stream=stream),
+        ["_knowledge/materials/OVERVIEW.md"],
+    )
+
+    output = stream.getvalue()
+    assert "populate the created default knowledge files" in output
+    assert "_knowledge/materials/OVERVIEW.md" in output
+    assert "do not leave it as generic template text" in output
+
+
 def test_reference_sweep_advisory_colors_prompt_block():
     stream = io.StringIO()
 
@@ -545,3 +570,55 @@ def test_main_prints_reference_sweep_advisory_after_applying_changes(
     assert "Recommended follow-up:" in output
     assert "post-migration consistency sweep" in output
     assert (project / "_knowledge" / "STATE.md").is_file()
+
+
+def test_main_follow_up_names_created_overview(
+    tmp_path,
+    capsys,
+    monkeypatch,
+):
+    project = tmp_path / "project"
+    template = tmp_path / "template"
+    project.mkdir()
+    template.mkdir()
+
+    def fake_require_template_repo(path):
+        assert path == template.resolve()
+
+    def fake_build_plan(*args, **kwargs):
+        return Plan(
+            actions=[
+                Action(
+                    "CREATE",
+                    "_knowledge/materials/OVERVIEW.md",
+                    "current template content",
+                    b"",
+                )
+            ],
+            ok_count=0,
+            ignored_count=0,
+            sightings_count=1,
+            sighted_paths_count=1,
+            desired_count=1,
+            cache_status="disabled",
+        )
+
+    monkeypatch.setattr(migration, "require_template_repo", fake_require_template_repo)
+    monkeypatch.setattr(migration, "build_plan", fake_build_plan)
+
+    result = migration.main(
+        [
+            "--template",
+            str(template),
+            "--project",
+            str(project),
+            "--color",
+            "never",
+            "--yes",
+        ]
+    )
+
+    output = capsys.readouterr().out
+    assert result == 0
+    assert "_knowledge/materials/OVERVIEW.md" in output
+    assert "do not leave it as generic template text" in output
