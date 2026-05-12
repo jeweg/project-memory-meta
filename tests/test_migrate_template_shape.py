@@ -302,7 +302,7 @@ def test_reference_sweep_advisory_colors_prompt_block():
     assert "\033[33m<===================== end prompt" not in output
 
 
-def test_main_prints_reference_sweep_advisory_for_noop_plan(
+def test_main_does_not_print_reference_sweep_advisory_for_noop_plan(
     tmp_path,
     capsys,
     monkeypatch,
@@ -343,5 +343,98 @@ def test_main_prints_reference_sweep_advisory_for_noop_plan(
     output = capsys.readouterr().out
     assert result == 0
     assert "No applicable changes." in output
+    assert "Recommended follow-up:" not in output
+    assert "post-migration consistency sweep" not in output
+
+
+def test_main_does_not_print_reference_sweep_advisory_for_dry_run(
+    tmp_path,
+    capsys,
+    monkeypatch,
+):
+    project = tmp_path / "project"
+    template = tmp_path / "template"
+    project.mkdir()
+    template.mkdir()
+
+    def fake_require_template_repo(path):
+        assert path == template.resolve()
+
+    def fake_build_plan(*args, **kwargs):
+        return Plan(
+            actions=[Action("CREATE", "_knowledge/STATE.md", "current template content", b"")],
+            ok_count=0,
+            ignored_count=0,
+            sightings_count=1,
+            sighted_paths_count=1,
+            desired_count=1,
+            cache_status="disabled",
+        )
+
+    monkeypatch.setattr(migration, "require_template_repo", fake_require_template_repo)
+    monkeypatch.setattr(migration, "build_plan", fake_build_plan)
+
+    result = migration.main(
+        [
+            "--template",
+            str(template),
+            "--project",
+            str(project),
+            "--color",
+            "never",
+        ]
+    )
+
+    output = capsys.readouterr().out
+    assert result == 0
+    assert "No changes applied." in output
+    assert "Pass --yes" in output
+    assert "Recommended follow-up:" not in output
+    assert "post-migration consistency sweep" not in output
+
+
+def test_main_prints_reference_sweep_advisory_after_applying_changes(
+    tmp_path,
+    capsys,
+    monkeypatch,
+):
+    project = tmp_path / "project"
+    template = tmp_path / "template"
+    project.mkdir()
+    template.mkdir()
+
+    def fake_require_template_repo(path):
+        assert path == template.resolve()
+
+    def fake_build_plan(*args, **kwargs):
+        return Plan(
+            actions=[Action("CREATE", "_knowledge/STATE.md", "current template content", b"")],
+            ok_count=0,
+            ignored_count=0,
+            sightings_count=1,
+            sighted_paths_count=1,
+            desired_count=1,
+            cache_status="disabled",
+        )
+
+    monkeypatch.setattr(migration, "require_template_repo", fake_require_template_repo)
+    monkeypatch.setattr(migration, "build_plan", fake_build_plan)
+
+    result = migration.main(
+        [
+            "--template",
+            str(template),
+            "--project",
+            str(project),
+            "--color",
+            "never",
+            "--yes",
+        ]
+    )
+
+    output = capsys.readouterr().out
+    assert result == 0
+    assert "Done." in output
     assert "Recommended follow-up:" in output
     assert "post-migration consistency sweep" in output
+    assert (project / "_knowledge" / "STATE.md").is_file()

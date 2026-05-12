@@ -1202,7 +1202,6 @@ def main(argv: Sequence[str] | None = None, *, prog: str | None = None) -> int:
     if not actionable:
         console.write()
         console.success("No applicable changes.")
-        print_agent_reference_sweep_advisory(console)
         return 0
 
     if args.dry_run or not args.yes:
@@ -1218,7 +1217,6 @@ def main(argv: Sequence[str] | None = None, *, prog: str | None = None) -> int:
                 f"Pass {console.command('--force --yes')} only if REVIEW items "
                 "should be replaced or deleted."
             )
-        print_agent_reference_sweep_advisory(console)
         return 0
 
     console.write()
