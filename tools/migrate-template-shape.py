@@ -1106,7 +1106,17 @@ def created_pre_shipped_knowledge_files(plan: Plan) -> List[str]:
     return sorted(created)
 
 
-def agent_reference_sweep_prompt(created_knowledge_files: Sequence[str] = ()) -> str:
+def created_modular_rules_system(plan: Plan) -> bool:
+    return any(
+        action.kind == "CREATE" and action.path == "_agent-rules/compose.py"
+        for action in plan.actions
+    )
+
+
+def agent_reference_sweep_prompt(
+    created_knowledge_files: Sequence[str] = (),
+    modular_rules_added: bool = False,
+) -> str:
     created_files = list(created_knowledge_files)
     lines = ["Please do a post-migration consistency sweep for this Project Memory workspace."]
 
@@ -1129,6 +1139,12 @@ def agent_reference_sweep_prompt(created_knowledge_files: Sequence[str] = ()) ->
             lines.append(
                 "In particular, make sure `OVERVIEW.md` describes what this project's materials know now; do not leave it as generic template text."
             )
+
+    if modular_rules_added:
+        lines.append(
+            """
+Note: this migration introduced the modular agent-rules system. `AGENTS.md` and `CLAUDE.md` are now generated from `_agent-rules/*.md` fragments by `_agent-rules/compose.py`. If the user wants project- or team-specific agent rules, add or edit a fragment (a placeholder ships as `_agent-rules/70-project.example.md`) and run `python _agent-rules/compose.py`. Do not hand-edit `AGENTS.md` or `CLAUDE.md`; the composer refuses to overwrite changes it did not write unless `--force` is passed."""
+        )
 
     lines.append(
         """
@@ -1160,20 +1176,40 @@ Report:
 def print_agent_reference_sweep_advisory(
     console: Console,
     created_knowledge_files: Sequence[str] = (),
+    modular_rules_added: bool = False,
 ) -> None:
     console.write()
     console.heading("Recommended follow-up:")
+
+    actions: List[str] = []
     if created_knowledge_files:
-        console.write(
-            "Ask an agent to populate the created default knowledge files and "
-            "sweep this workspace for stale path references."
+        actions.append("populate the created default knowledge files")
+    if modular_rules_added:
+        actions.append(
+            "note that AGENTS.md is now generated from `_agent-rules/*.md`"
         )
+    actions.append("sweep this workspace for stale path references")
+
+    if len(actions) == 1:
+        verb_phrase = actions[0]
+    elif len(actions) == 2:
+        verb_phrase = f"{actions[0]} and {actions[1]}"
     else:
-        console.write("Ask an agent to sweep this workspace for stale path references.")
+        verb_phrase = ", ".join(actions[:-1]) + f", and {actions[-1]}"
+
+    console.write(f"Ask an agent to {verb_phrase}.")
     console.write()
     console.write(f"Use this prompt: {PROMPT_BLOCK_MARKER}>")
     console.write()
-    console.write(console.style(agent_reference_sweep_prompt(created_knowledge_files), "review"))
+    console.write(
+        console.style(
+            agent_reference_sweep_prompt(
+                created_knowledge_files,
+                modular_rules_added=modular_rules_added,
+            ),
+            "review",
+        )
+    )
     console.write()
     console.write(f"<{PROMPT_BLOCK_MARKER} end prompt")
 
@@ -1301,7 +1337,11 @@ def main(argv: Sequence[str] | None = None, *, prog: str | None = None) -> int:
     console.heading("Applying planned CREATE/MOVE/DELETE actions...")
     apply_plan(plan, project, console)
     console.success("Done.")
-    print_agent_reference_sweep_advisory(console, created_pre_shipped_knowledge_files(plan))
+    print_agent_reference_sweep_advisory(
+        console,
+        created_pre_shipped_knowledge_files(plan),
+        modular_rules_added=created_modular_rules_system(plan),
+    )
     return 0
 
 

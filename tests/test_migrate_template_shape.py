@@ -622,3 +622,247 @@ def test_main_follow_up_names_created_overview(
     assert result == 0
     assert "_knowledge/materials/OVERVIEW.md" in output
     assert "do not leave it as generic template text" in output
+
+
+def test_agent_reference_sweep_prompt_calls_out_modular_rules_when_added():
+    prompt = migration.agent_reference_sweep_prompt(modular_rules_added=True)
+
+    assert "modular agent-rules system" in prompt
+    assert "_agent-rules/" in prompt
+    assert "compose.py" in prompt
+    assert "Do not hand-edit `AGENTS.md` or `CLAUDE.md`" in prompt
+    assert "70-project.example.md" in prompt
+    assert "--force" in prompt
+
+
+def test_agent_reference_sweep_prompt_omits_modular_rules_note_by_default():
+    prompt = migration.agent_reference_sweep_prompt()
+
+    assert "modular agent-rules system" not in prompt
+    assert "_agent-rules/" not in prompt
+    assert "compose.py" not in prompt
+
+
+def test_reference_sweep_advisory_announces_modular_rules_in_header():
+    stream = io.StringIO()
+
+    migration.print_agent_reference_sweep_advisory(
+        Console(color="never", stream=stream),
+        modular_rules_added=True,
+    )
+
+    output = stream.getvalue()
+    assert "Recommended follow-up:" in output
+    assert "AGENTS.md is now generated from `_agent-rules/*.md`" in output
+    assert "modular agent-rules system" in output
+
+
+def test_reference_sweep_advisory_combines_followups_when_both_apply():
+    stream = io.StringIO()
+
+    migration.print_agent_reference_sweep_advisory(
+        Console(color="never", stream=stream),
+        ["_knowledge/STATE.md"],
+        modular_rules_added=True,
+    )
+
+    output = stream.getvalue()
+    assert (
+        "Ask an agent to populate the created default knowledge files, "
+        "note that AGENTS.md is now generated from `_agent-rules/*.md`, and "
+        "sweep this workspace for stale path references."
+    ) in output
+
+
+def test_created_modular_rules_system_detects_compose_py_create_action():
+    plan_with_compose = Plan(
+        actions=[
+            Action("CREATE", "_agent-rules/compose.py", "current template content", b""),
+            Action("CREATE", "AGENTS.md", "current template content", b""),
+        ],
+        ok_count=0,
+        ignored_count=0,
+        sightings_count=0,
+        sighted_paths_count=0,
+        desired_count=2,
+        cache_status="disabled",
+    )
+    plan_without_compose = Plan(
+        actions=[Action("CREATE", "AGENTS.md", "current template content", b"")],
+        ok_count=0,
+        ignored_count=0,
+        sightings_count=0,
+        sighted_paths_count=0,
+        desired_count=1,
+        cache_status="disabled",
+    )
+
+    assert migration.created_modular_rules_system(plan_with_compose) is True
+    assert migration.created_modular_rules_system(plan_without_compose) is False
+
+
+def test_modular_template_replaces_legacy_monolithic_agents_md(
+    tmp_path,
+    monkeypatch,
+):
+    project = tmp_path / "project"
+    project.mkdir()
+
+    legacy_agents = b"# Agent Rules\n\nLegacy monolithic content from the previous template.\n"
+    (project / "AGENTS.md").write_bytes(legacy_agents)
+
+    new_agents = b"# Agent Rules\n\nThis file is generated. ...\n"
+    new_claude = b"@AGENTS.md\n"
+    new_compose = b"#!/usr/bin/env python3\n# composer stub\n"
+    new_fragment = b"## Project Memory Core Rules\n\nstub content.\n"
+    new_gitignore = b"__pycache__/\n.agents-md.hash\n"
+
+    desired = {
+        "AGENTS.md": new_agents,
+        "CLAUDE.md": new_claude,
+        "_agent-rules/.gitignore": new_gitignore,
+        "_agent-rules/compose.py": new_compose,
+        "_agent-rules/50-project-memory-core.md": new_fragment,
+    }
+    desired_hashes = {
+        path: migration.normalized_hash(content) for path, content in desired.items()
+    }
+    sightings = {(path, h) for path, h in desired_hashes.items()}
+    sightings.add(("AGENTS.md", migration.normalized_hash(legacy_agents)))
+    paths_seen = {"AGENTS.md"} | set(desired)
+
+    analysis = migration.TemplateAnalysis(
+        desired=desired,
+        desired_hashes=desired_hashes,
+        sightings=sightings,
+        paths_seen=paths_seen,
+    )
+
+    def fake_load_template_analysis(*args, **kwargs):
+        return analysis, "test"
+
+    monkeypatch.setattr(migration, "load_template_analysis", fake_load_template_analysis)
+
+    plan = migration.build_plan(
+        tmp_path / "template",
+        project,
+        force=False,
+        use_cache=False,
+        cache_dir=tmp_path / "cache",
+        allow_temp_fallback=False,
+    )
+
+    delete_paths = {a.path for a in plan.actions if a.kind == "DELETE"}
+    create_paths = {a.path for a in plan.actions if a.kind == "CREATE"}
+    assert "AGENTS.md" in delete_paths
+    assert {
+        "AGENTS.md",
+        "CLAUDE.md",
+        "_agent-rules/.gitignore",
+        "_agent-rules/compose.py",
+        "_agent-rules/50-project-memory-core.md",
+    } <= create_paths
+    assert migration.created_modular_rules_system(plan) is True
+
+    migration.apply_plan(plan, project, Console(color="never", stream=io.StringIO()))
+
+    assert (project / "AGENTS.md").read_bytes() == new_agents
+    assert (project / "CLAUDE.md").read_bytes() == new_claude
+    assert (project / "_agent-rules" / "compose.py").read_bytes() == new_compose
+    assert (project / "_agent-rules" / "50-project-memory-core.md").read_bytes() == new_fragment
+    assert (project / "_agent-rules" / ".gitignore").read_bytes() == new_gitignore
+
+
+def test_modular_rules_already_present_does_not_trigger_added_followup(
+    tmp_path,
+    monkeypatch,
+):
+    project = tmp_path / "project"
+    (project / "_agent-rules").mkdir(parents=True)
+
+    new_compose = b"#!/usr/bin/env python3\n# composer stub\n"
+    (project / "_agent-rules" / "compose.py").write_bytes(new_compose)
+
+    desired = {"_agent-rules/compose.py": new_compose}
+    desired_hashes = {
+        path: migration.normalized_hash(content) for path, content in desired.items()
+    }
+    sightings = {(path, h) for path, h in desired_hashes.items()}
+    paths_seen = set(desired)
+
+    analysis = migration.TemplateAnalysis(
+        desired=desired,
+        desired_hashes=desired_hashes,
+        sightings=sightings,
+        paths_seen=paths_seen,
+    )
+
+    def fake_load_template_analysis(*args, **kwargs):
+        return analysis, "test"
+
+    monkeypatch.setattr(migration, "load_template_analysis", fake_load_template_analysis)
+
+    plan = migration.build_plan(
+        tmp_path / "template",
+        project,
+        force=False,
+        use_cache=False,
+        cache_dir=tmp_path / "cache",
+        allow_temp_fallback=False,
+    )
+
+    assert migration.created_modular_rules_system(plan) is False
+
+
+def test_main_follow_up_announces_modular_rules_when_compose_py_created(
+    tmp_path,
+    capsys,
+    monkeypatch,
+):
+    project = tmp_path / "project"
+    template = tmp_path / "template"
+    project.mkdir()
+    template.mkdir()
+
+    def fake_require_template_repo(path):
+        assert path == template.resolve()
+
+    def fake_build_plan(*args, **kwargs):
+        return Plan(
+            actions=[
+                Action(
+                    "CREATE",
+                    "_agent-rules/compose.py",
+                    "current template content",
+                    b"",
+                ),
+                Action("CREATE", "AGENTS.md", "current template content", b""),
+            ],
+            ok_count=0,
+            ignored_count=0,
+            sightings_count=2,
+            sighted_paths_count=2,
+            desired_count=2,
+            cache_status="disabled",
+        )
+
+    monkeypatch.setattr(migration, "require_template_repo", fake_require_template_repo)
+    monkeypatch.setattr(migration, "build_plan", fake_build_plan)
+
+    result = migration.main(
+        [
+            "--template",
+            str(template),
+            "--project",
+            str(project),
+            "--color",
+            "never",
+            "--yes",
+        ]
+    )
+
+    output = capsys.readouterr().out
+    assert result == 0
+    assert "Recommended follow-up:" in output
+    assert "AGENTS.md is now generated from `_agent-rules/*.md`" in output
+    assert "modular agent-rules system" in output
