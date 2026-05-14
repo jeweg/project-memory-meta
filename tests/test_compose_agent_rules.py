@@ -393,6 +393,124 @@ def test_regenerate_silent_when_no_hash_but_agents_md_already_matches(compose):
     )
 
 
+def test_regenerate_refuses_when_claude_md_was_hand_edited(compose, capsys):
+    write_fragment(compose, "00-core.md", "## Core\n\n* Shared rule\n")
+    assert compose.main([]) == 0
+    capsys.readouterr()
+    edited = "@AGENTS.md\n@.claude/extra.md\n"
+    compose.CLAUDE_PATH.write_text(edited, encoding="utf-8", newline="\n")
+
+    result = compose.main([])
+
+    assert result == compose.EDITED_OUTPUT
+    captured = capsys.readouterr()
+    assert "CLAUDE.md" in captured.err
+    assert "Refusing to overwrite" in captured.err
+    assert "--force" in captured.err
+    assert compose.CLAUDE_PATH.read_text(encoding="utf-8") == edited
+
+
+def test_force_overrides_claude_md_edit(compose):
+    write_fragment(compose, "00-core.md", "## Core\n\n* Shared rule\n")
+    assert compose.main([]) == 0
+    compose.CLAUDE_PATH.write_text(
+        "@something_else.md\n", encoding="utf-8", newline="\n"
+    )
+
+    assert compose.main(["--force"]) == 0
+    assert (
+        compose.CLAUDE_PATH.read_text(encoding="utf-8")
+        == compose.EXPECTED_CLAUDE
+    )
+
+
+def test_warning_lists_both_files_when_both_edited(compose, capsys):
+    write_fragment(compose, "00-core.md", "## Core\n\n* Shared rule\n")
+    assert compose.main([]) == 0
+    capsys.readouterr()
+    compose.AGENTS_PATH.write_text(
+        compose.AGENTS_PATH.read_text(encoding="utf-8") + "\n## Hand\n",
+        encoding="utf-8",
+        newline="\n",
+    )
+    compose.CLAUDE_PATH.write_text(
+        "@AGENTS.md\n@extra.md\n", encoding="utf-8", newline="\n"
+    )
+
+    result = compose.main([])
+
+    assert result == compose.EDITED_OUTPUT
+    captured = capsys.readouterr()
+    assert "AGENTS.md" in captured.err
+    assert "CLAUDE.md" in captured.err
+    assert "have changes" in captured.err
+
+
+def test_first_regenerate_announces_write(compose, capsys):
+    write_fragment(compose, "00-core.md", "## Core\n\n* Shared rule\n")
+
+    assert compose.main([]) == 0
+
+    captured = capsys.readouterr()
+    assert "wrote AGENTS.md and CLAUDE.md" in captured.out
+    assert "1 fragment)" in captured.out
+    assert "--force" not in captured.out
+    assert "--include-local" not in captured.out
+
+
+def test_no_op_regenerate_is_silent(compose, capsys):
+    write_fragment(compose, "00-core.md", "## Core\n\n* Shared rule\n")
+    assert compose.main([]) == 0
+    capsys.readouterr()
+
+    assert compose.main([]) == 0
+
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert captured.err == ""
+
+
+def test_force_regenerate_announces_force_flag(compose, capsys):
+    write_fragment(compose, "00-core.md", "## Core\n\n* Original\n")
+    assert compose.main([]) == 0
+    edited = (
+        compose.AGENTS_PATH.read_text(encoding="utf-8")
+        + "\n## Hand-Edited Section\n"
+    )
+    compose.AGENTS_PATH.write_text(edited, encoding="utf-8", newline="\n")
+    capsys.readouterr()
+
+    assert compose.main(["--force"]) == 0
+
+    captured = capsys.readouterr()
+    assert "wrote AGENTS.md and CLAUDE.md" in captured.out
+    assert "--force" in captured.out
+
+
+def test_include_local_regenerate_announces_include_local(compose, capsys):
+    write_fragment(compose, "00-core.md", "## Core\n\n* Shared rule\n")
+    write_fragment(compose, "90-local.md", "## Local\n\n* local rule\n")
+
+    assert compose.main(["--include-local"]) == 0
+
+    captured = capsys.readouterr()
+    assert "wrote AGENTS.md and CLAUDE.md" in captured.out
+    assert "--include-local" in captured.out
+    assert "2 fragments" in captured.out
+
+
+def test_check_remains_silent_on_success(compose, capsys):
+    write_fragment(compose, "00-core.md", "## Core\n\n* Shared rule\n")
+    assert compose.main([]) == 0
+    capsys.readouterr()
+
+    assert compose.main(["--check"]) == 0
+
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert captured.err == ""
+
+
 def test_regenerate_silent_after_cross_machine_pull_sequence(compose):
     write_fragment(compose, "00-core.md", "## Core\n\n* Original\n")
     assert compose.main([]) == 0
