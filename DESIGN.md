@@ -164,6 +164,21 @@ application layer that will enforce them later.
 
 ---
 
+## Adopter owns root files (updated 2026-05-14)
+
+Template-shipped scaffolding stays inside template-owned directories
+(`_agent-rules/`, `_knowledge/`). Each carries its own `.gitignore`
+for the byproducts of its own scripts. The repo root ships no
+`.gitignore`.
+
+The same patterns could be expressed at the root, but the root is
+where the adopter adds project files. A template-owned `.gitignore`
+there forces adopters to edit around template lines or run their own
+gitignore alongside ours. Keeping cross-cutting files unowned at the
+root is cheaper than coordinating ownership.
+
+---
+
 ## Structure over procedure (updated 2026-05-12)
 
 `AGENTS.md` tells the AI what the workspace looks like and what the

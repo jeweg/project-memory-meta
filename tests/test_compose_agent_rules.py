@@ -52,6 +52,7 @@ def compose(tmp_path, monkeypatch):
     monkeypatch.setattr(module, "SOURCE_DIR", source_dir)
     monkeypatch.setattr(module, "AGENTS_PATH", tmp_path / "AGENTS.md")
     monkeypatch.setattr(module, "CLAUDE_PATH", tmp_path / "CLAUDE.md")
+    monkeypatch.setattr(module, "HASH_PATH", source_dir / ".agents-md.hash")
     return module
 
 
@@ -301,3 +302,108 @@ def test_help_is_testable_and_does_not_raise(compose, capsys):
 
     assert result == 0
     assert "usage:" in capsys.readouterr().out
+
+
+def test_first_regenerate_creates_hash_baseline(compose):
+    write_fragment(compose, "00-core.md", "## Core\n\n* Shared rule\n")
+
+    assert compose.main([]) == 0
+
+    assert compose.HASH_PATH.is_file()
+    expected = compose.hash_text(
+        compose.AGENTS_PATH.read_text(encoding="utf-8")
+    )
+    assert compose.HASH_PATH.read_text(encoding="utf-8").strip() == expected
+
+
+def test_regenerate_silently_overwrites_when_only_fragments_changed(compose):
+    write_fragment(compose, "00-core.md", "## Core\n\n* Original\n")
+    assert compose.main([]) == 0
+    write_fragment(compose, "00-core.md", "## Core\n\n* Updated\n")
+
+    assert compose.main([]) == 0
+
+    assert "Updated" in compose.AGENTS_PATH.read_text(encoding="utf-8")
+
+
+def test_regenerate_refuses_when_agents_md_was_hand_edited(compose, capsys):
+    write_fragment(compose, "00-core.md", "## Core\n\n* Original\n")
+    assert compose.main([]) == 0
+    edited = (
+        compose.AGENTS_PATH.read_text(encoding="utf-8")
+        + "\n## Hand-Edited Section\n"
+    )
+    compose.AGENTS_PATH.write_text(edited, encoding="utf-8", newline="\n")
+
+    result = compose.main([])
+
+    assert result == compose.EDITED_OUTPUT
+    captured = capsys.readouterr()
+    assert "Refusing to overwrite" in captured.err
+    assert "--force" in captured.err
+    assert compose.AGENTS_PATH.read_text(encoding="utf-8") == edited
+
+
+def test_force_overrides_hand_edit_protection(compose):
+    write_fragment(compose, "00-core.md", "## Core\n\n* Original\n")
+    assert compose.main([]) == 0
+    edited = (
+        compose.AGENTS_PATH.read_text(encoding="utf-8")
+        + "\n## Hand-Edited Section\n"
+    )
+    compose.AGENTS_PATH.write_text(edited, encoding="utf-8", newline="\n")
+
+    assert compose.main(["--force"]) == 0
+
+    text = compose.AGENTS_PATH.read_text(encoding="utf-8")
+    assert "Hand-Edited Section" not in text
+    assert (
+        compose.HASH_PATH.read_text(encoding="utf-8").strip()
+        == compose.hash_text(text)
+    )
+
+
+def test_regenerate_refuses_when_no_hash_and_agents_md_diverges(compose, capsys):
+    write_fragment(compose, "00-core.md", "## Core\n\n* Original\n")
+    compose.AGENTS_PATH.write_text(
+        "# Old hand-rolled AGENTS.md\n", encoding="utf-8", newline="\n"
+    )
+
+    result = compose.main([])
+
+    assert result == compose.EDITED_OUTPUT
+    assert "Refusing to overwrite" in capsys.readouterr().err
+    assert (
+        compose.AGENTS_PATH.read_text(encoding="utf-8")
+        == "# Old hand-rolled AGENTS.md\n"
+    )
+
+
+def test_regenerate_silent_when_no_hash_but_agents_md_already_matches(compose):
+    write_fragment(compose, "00-core.md", "## Core\n\n* Shared rule\n")
+    expected = compose.compose_agents()
+    compose.AGENTS_PATH.write_text(expected, encoding="utf-8", newline="\n")
+    compose.CLAUDE_PATH.write_text("@AGENTS.md\n", encoding="utf-8", newline="\n")
+
+    assert compose.main([]) == 0
+    assert compose.HASH_PATH.is_file()
+    assert (
+        compose.HASH_PATH.read_text(encoding="utf-8").strip()
+        == compose.hash_text(expected)
+    )
+
+
+def test_regenerate_silent_after_cross_machine_pull_sequence(compose):
+    write_fragment(compose, "00-core.md", "## Core\n\n* Original\n")
+    assert compose.main([]) == 0
+    snapshot = compose.AGENTS_PATH.read_text(encoding="utf-8")
+
+    compose.HASH_PATH.unlink()
+    write_fragment(compose, "00-core.md", "## Core\n\n* Updated\n")
+    assert compose.main(["--force"]) == 0
+    compose.AGENTS_PATH.write_text(snapshot, encoding="utf-8", newline="\n")
+    write_fragment(compose, "00-core.md", "## Core\n\n* Original\n")
+    compose.HASH_PATH.unlink()
+
+    assert compose.main([]) == 0
+    assert compose.AGENTS_PATH.read_text(encoding="utf-8") == snapshot
