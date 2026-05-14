@@ -129,6 +129,41 @@ tools must validate.
 
 ---
 
+## Knowledge base implemented in agent rules (updated 2026-05-13)
+
+Project Memory is a simple knowledge base, but its implementation is
+unusual: almost all of the behavior lives in `AGENTS.md`, not in an
+application, service, database, schema, or sync process.
+
+This is a useful axis for comparing tools in the same space. At one
+end are systems that enforce consistency with product code: forms,
+typed records, embeddings pipelines, databases, background jobs, and
+retrieval services. At the other end is Project Memory: plain files
+plus always-on agent rules that tell each session how to read, update,
+index, consolidate, audit, and repair the knowledge layer.
+
+That choice fits the template because Project Memory intentionally
+embraces looseness. A human can edit the files manually. An agent can
+add a rough materials note. A section can be rewritten in prose rather
+than migrated through a schema. The system tolerates these edits
+because the agent rules define the maintenance behavior: keep the hot
+list current, update `INDEX.md`, preserve cross-references, flag
+contradictions, and repair obvious drift when encountered.
+
+The result is not "no structure." It is structure enforced by agent
+practice instead of by software boundaries. This gives the template an
+unusual mix: very low authoring overhead, high tolerance for manual
+intervention, and enough consistency for future agents to recover the
+state of the project without extra infrastructure.
+
+This also explains why `AGENTS.md` matters so much. It is not merely
+assistant etiquette. It is the runtime contract for the knowledge base.
+Rules that protect discoverability, authority, and self-healing belong
+there even when they look procedural, because there is no separate
+application layer that will enforce them later.
+
+---
+
 ## Structure over procedure (updated 2026-05-12)
 
 `AGENTS.md` tells the AI what the workspace looks like and what the

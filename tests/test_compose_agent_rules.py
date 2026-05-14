@@ -1,0 +1,303 @@
+"""Tests for the project-memory `_agent-rules/compose.py` script.
+
+The composer lives in the sibling `project-memory` template repo. These tests
+exercise it from the meta repo so changes here can be verified without leaving
+the maintainer workspace.
+"""
+
+from __future__ import annotations
+
+import importlib.util
+import sys
+from pathlib import Path
+
+import pytest
+
+
+COMPOSE_SCRIPT_PATH = (
+    Path(__file__).resolve().parents[2]
+    / "project-memory"
+    / "_agent-rules"
+    / "compose.py"
+)
+
+
+if not COMPOSE_SCRIPT_PATH.is_file():
+    pytest.skip(
+        f"compose.py not found at {COMPOSE_SCRIPT_PATH}; "
+        "the sibling project-memory checkout is required",
+        allow_module_level=True,
+    )
+
+
+def load_compose_module():
+    sys.dont_write_bytecode = True
+    spec = importlib.util.spec_from_file_location(
+        "_compose_agent_rules_under_test",
+        COMPOSE_SCRIPT_PATH,
+    )
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = module
+    spec.loader.exec_module(module)
+    return module
+
+
+@pytest.fixture()
+def compose(tmp_path, monkeypatch):
+    module = load_compose_module()
+    source_dir = tmp_path / "_agent-rules"
+    source_dir.mkdir()
+    monkeypatch.setattr(module, "ROOT", tmp_path)
+    monkeypatch.setattr(module, "SOURCE_DIR", source_dir)
+    monkeypatch.setattr(module, "AGENTS_PATH", tmp_path / "AGENTS.md")
+    monkeypatch.setattr(module, "CLAUDE_PATH", tmp_path / "CLAUDE.md")
+    return module
+
+
+def write_fragment(compose, name: str, text: str) -> Path:
+    path = compose.SOURCE_DIR / name
+    path.write_text(text, encoding="utf-8", newline="\n")
+    return path
+
+
+def test_compose_skips_local_rules_by_default(compose):
+    write_fragment(compose, "00-core.md", "## Core\n\n* Shared rule\n")
+    write_fragment(compose, "90-local.md", "## Local\n\n* secret path: C:/secrets/token.txt\n")
+
+    text = compose.compose_agents()
+
+    assert "Shared rule" in text
+    assert "secret path" not in text
+
+
+def test_compose_can_include_local_rules_explicitly(compose):
+    write_fragment(compose, "00-core.md", "## Core\n\n* Shared rule\n")
+    write_fragment(compose, "90-local.md", "## Local\n\n* local-only rule\n")
+
+    text = compose.compose_agents(include_local=True)
+
+    assert "Shared rule" in text
+    assert "local-only rule" in text
+
+
+def test_h1_inside_fenced_code_does_not_reject_fragment(compose):
+    write_fragment(
+        compose,
+        "00-core.md",
+        "## Core\n\nExample:\n\n```markdown\n# Do not write this\n```\n",
+    )
+
+    text = compose.compose_agents()
+
+    assert "# Do not write this" in text
+
+
+def test_h1_inside_nested_fence_does_not_reject_fragment(compose):
+    write_fragment(
+        compose,
+        "00-core.md",
+        (
+            "## Core\n\n"
+            "````markdown\n"
+            "```python\n"
+            "# inside inner fence\n"
+            "```\n"
+            "````\n"
+        ),
+    )
+
+    text = compose.compose_agents()
+
+    assert "# inside inner fence" in text
+
+
+def test_real_h1_is_normalized_to_fragment_depth(compose):
+    write_fragment(compose, "00-core.md", "# Imported Rules\n\n## Core\n")
+
+    text = compose.compose_agents()
+
+    assert "## Imported Rules" in text
+    assert "### Core" in text
+    assert "\n# Imported Rules" not in text
+
+
+def test_first_h3_is_normalized_to_h2(compose):
+    write_fragment(compose, "00-core.md", "### Imported Rules\n\n#### Core\n")
+
+    text = compose.compose_agents()
+
+    assert "## Imported Rules" in text
+    assert "### Core" in text
+
+
+def test_shallowest_heading_governs_shift_even_if_not_first(compose):
+    write_fragment(
+        compose,
+        "00-core.md",
+        "### Setup\n\n### Why\n\n## Top-Level Section\n\n### Detail\n",
+    )
+
+    text = compose.compose_agents()
+
+    assert "### Setup" in text
+    assert "### Why" in text
+    assert "## Top-Level Section" in text
+    assert "### Detail" in text
+
+
+def test_shallowest_governs_shift_when_first_is_deeper_h1_appears_later(compose):
+    write_fragment(
+        compose,
+        "00-core.md",
+        "### Preamble\n\n#### Aside\n\n# Imported Rules\n\n## Sub\n",
+    )
+
+    text = compose.compose_agents()
+
+    assert "#### Preamble" in text
+    assert "##### Aside" in text
+    assert "## Imported Rules" in text
+    assert "### Sub" in text
+    assert "\n# Imported Rules" not in text
+
+
+def test_normalization_overflow_is_reported(compose):
+    write_fragment(
+        compose,
+        "00-core.md",
+        "# Top\n\n###### Deepest\n",
+    )
+
+    with pytest.raises(compose.FragmentError, match="exceeding"):
+        compose.compose_agents()
+
+
+def test_numeric_prefix_sort_handles_three_digits(compose):
+    write_fragment(compose, "20-project.md", "## Project\n\nproject\n")
+    write_fragment(compose, "100-late.md", "## Late\n\nlate\n")
+
+    text = compose.compose_agents()
+
+    assert text.index("## Project") < text.index("## Late")
+
+
+def test_bad_fragment_name_is_rejected(compose):
+    write_fragment(compose, "project.md", "## Project\n\nproject\n")
+
+    with pytest.raises(compose.FragmentError):
+        compose.compose_agents()
+
+
+def test_common_documentation_fragments_are_ignored(compose):
+    for name in [
+        "README.md",
+        "CONTRIBUTING.md",
+        "LICENSE.md",
+        "CHANGELOG.md",
+        "notes.md",
+        "TODO.md",
+    ]:
+        write_fragment(compose, name, f"# {name}\n\nNot a rule fragment.\n")
+    write_fragment(compose, "00-core.md", "## Core\n\n* Shared rule\n")
+
+    text = compose.compose_agents()
+
+    assert "Shared rule" in text
+    assert "Not a rule fragment" not in text
+
+
+def test_case_duplicate_fragments_are_rejected(compose):
+    paths = [
+        compose.SOURCE_DIR / "20-project.md",
+        compose.SOURCE_DIR / "20-Project.md",
+    ]
+
+    with pytest.raises(compose.FragmentError, match="differing only by case"):
+        compose.ensure_no_case_duplicates(paths)
+
+
+def test_numeric_slot_alias_fragments_are_rejected(compose):
+    paths = [
+        compose.SOURCE_DIR / "0-core.md",
+        compose.SOURCE_DIR / "00-core.md",
+    ]
+
+    with pytest.raises(compose.FragmentError, match="duplicate numeric"):
+        compose.ensure_no_numeric_slot_aliases(paths)
+
+
+def test_comments_only_fragments_do_not_count_as_composable(compose):
+    write_fragment(compose, "00-core.md", "<!-- placeholder only -->\n")
+
+    with pytest.raises(compose.FragmentError, match="no composable"):
+        compose.compose_agents()
+
+
+def test_check_reports_stale_generated_files(compose, capsys):
+    write_fragment(compose, "00-core.md", "## Core\n\n* Shared rule\n")
+
+    result = compose.main(["--check"])
+
+    assert result == compose.STALE_OUTPUT
+    assert "stale generated file" in capsys.readouterr().out
+
+
+def test_check_passes_after_regeneration(compose):
+    write_fragment(compose, "00-core.md", "## Core\n\n* Shared rule\n")
+
+    assert compose.main([]) == 0
+    assert compose.main(["--check"]) == 0
+
+
+def test_check_reports_include_local_output(compose, capsys):
+    write_fragment(compose, "00-core.md", "## Core\n\n* Shared rule\n")
+    write_fragment(compose, "90-local.md", "## Local\n\n* local rule\n")
+
+    assert compose.main(["--include-local"]) == 0
+    result = compose.main(["--check"])
+
+    assert result == compose.STALE_OUTPUT
+    assert "composed with --include-local" in capsys.readouterr().out
+
+
+def test_check_ignores_malformed_local_rules_when_default_output_clean(compose):
+    write_fragment(compose, "00-core.md", "## Core\n\n* Shared rule\n")
+    write_fragment(compose, "90-local.md", "# Bad local scratch\n")
+
+    assert compose.main([]) == 0
+    assert compose.main(["--check"]) == 0
+
+
+def test_check_reports_include_local_and_other_stale_outputs(compose, capsys):
+    write_fragment(compose, "00-core.md", "## Core\n\n* Shared rule\n")
+    write_fragment(compose, "90-local.md", "## Local\n\n* local rule\n")
+
+    assert compose.main(["--include-local"]) == 0
+    compose.CLAUDE_PATH.unlink()
+    result = compose.main(["--check"])
+
+    assert result == compose.STALE_OUTPUT
+    captured = capsys.readouterr().out
+    assert "composed with --include-local" in captured
+    assert "CLAUDE.md" in captured
+
+
+def test_bad_argv_does_not_scan_fragments_first(compose, capsys):
+    write_fragment(compose, "00-core.md", "# Bad\n")
+
+    result = compose.main(["--wat"])
+
+    assert result == compose.USAGE_ERROR
+    captured = capsys.readouterr()
+    assert "usage:" in captured.out
+    assert "cannot normalize" not in captured.err
+
+
+def test_help_is_testable_and_does_not_raise(compose, capsys):
+    write_fragment(compose, "00-core.md", "# Bad\n")
+
+    result = compose.main(["--help"])
+
+    assert result == 0
+    assert "usage:" in capsys.readouterr().out
