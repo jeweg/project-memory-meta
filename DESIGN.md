@@ -628,10 +628,9 @@ empirically on 2026-05-11 in an unrelated project. Findings:
   template does not currently use this pattern, but contributors
   extending the template should know it exists.
 
-The full empirical record (test setup, marker canaries, results per
-tool and model) lives in the AI-tools-at-NVIDIA project where the
-testing was conducted; this section captures only the conclusions
-that inform the template.
+The underlying tool-comparison data (test setup, marker canaries,
+results per tool and model) is not published; this section captures
+only the conclusions that inform the template.
 
 ---
 

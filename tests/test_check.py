@@ -1,10 +1,9 @@
 """Tests for the project-memory template's `_knowledge/check.py`.
 
-The script under test lives in the sibling template repo
-(`E:\\P4\\dev2\\project-memory\\_knowledge\\check.py`), not in this
-meta repo. Tests skip cleanly if the sibling layout is absent, so the
-suite is safe to run on machines that only have one of the two repos
-checked out.
+The script under test lives in the sibling `project-memory` template
+repo, not in this meta repo. Tests skip cleanly if the sibling layout
+is absent, so the suite is safe to run on machines that only have one
+of the two repos checked out.
 """
 
 from __future__ import annotations
