@@ -7,6 +7,8 @@ import stat
 import sys
 from pathlib import Path
 
+import pytest
+
 
 SCRIPT_PATH = Path(__file__).resolve().parents[1] / "tools" / "migrate-template-shape.py"
 
@@ -204,6 +206,107 @@ def test_legacy_attic_move_conflicts_when_archive_target_differs(
         and action.target == "_knowledge/archive/parked.md"
         for action in plan.actions
     )
+
+
+def test_legacy_state_move_suppresses_template_default_create(
+    tmp_path,
+    monkeypatch,
+):
+    project = tmp_path / "project"
+    project.mkdir(parents=True)
+    legacy_state = b"# STATE\n\nReal project state from before the migration.\n"
+    (project / "STATE.md").write_bytes(legacy_state)
+
+    template_state_default = b"# STATE (template default)\n\nFill me in.\n"
+    desired = {"_knowledge/STATE.md": template_state_default}
+    desired_hashes = {
+        path: migration.normalized_hash(content) for path, content in desired.items()
+    }
+    sightings = {(path, h) for path, h in desired_hashes.items()}
+    paths_seen = set(desired)
+
+    analysis = migration.TemplateAnalysis(
+        desired=desired,
+        desired_hashes=desired_hashes,
+        sightings=sightings,
+        paths_seen=paths_seen,
+    )
+
+    def fake_load_template_analysis(*args, **kwargs):
+        return analysis, "test"
+
+    monkeypatch.setattr(migration, "load_template_analysis", fake_load_template_analysis)
+
+    plan = migration.build_plan(
+        tmp_path / "template",
+        project,
+        force=False,
+        use_cache=False,
+        cache_dir=tmp_path / "cache",
+        allow_temp_fallback=False,
+    )
+
+    move_actions = [
+        a
+        for a in plan.actions
+        if a.kind == "MOVE"
+        and a.path == "STATE.md"
+        and a.target == "_knowledge/STATE.md"
+    ]
+    create_actions = [
+        a
+        for a in plan.actions
+        if a.kind == "CREATE" and a.path == "_knowledge/STATE.md"
+    ]
+    conflict_actions = [
+        a for a in plan.actions if a.kind == "CONFLICT" and a.path == "_knowledge/STATE.md"
+    ]
+    assert len(move_actions) == 1
+    assert create_actions == []
+    assert conflict_actions == []
+
+    migration.apply_plan(plan, project, Console(color="never", stream=io.StringIO()))
+
+    assert not (project / "STATE.md").exists()
+    assert (project / "_knowledge" / "STATE.md").read_bytes() == legacy_state
+
+
+def test_validate_apply_plan_rejects_overlapping_writes_to_same_target(tmp_path):
+    project = tmp_path / "project"
+    project.mkdir()
+    (project / "STATE.md").write_bytes(b"legacy state\n")
+    legacy_hash = migration.normalized_hash(b"legacy state\n")
+
+    plan = Plan(
+        actions=[
+            Action(
+                "MOVE",
+                "STATE.md",
+                "legacy template location; move to _knowledge/STATE.md",
+                content=b"legacy state\n",
+                target="_knowledge/STATE.md",
+                expected_hash=legacy_hash,
+            ),
+            Action(
+                "CREATE",
+                "_knowledge/STATE.md",
+                "current template content",
+                content=b"template default\n",
+            ),
+        ],
+        ok_count=0,
+        ignored_count=0,
+        sightings_count=0,
+        sighted_paths_count=0,
+        desired_count=1,
+        cache_status="disabled",
+    )
+
+    with pytest.raises(RuntimeError) as exc_info:
+        migration.validate_apply_plan(plan, project)
+    message = str(exc_info.value)
+    assert "_knowledge/STATE.md" in message
+    assert "multiple actions write to the same path" in message
 
 
 def test_empty_retired_template_dirs_are_removed_without_deleted_files(

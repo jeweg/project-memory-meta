@@ -843,6 +843,10 @@ def build_plan(
     for rel in sorted(desired):
         if rel in existing_paths and rel not in deleted_paths:
             continue
+        if rel in reserved_targets:
+            # A legacy MOVE is already going to land at this path; the user's
+            # existing content takes precedence over the template default.
+            continue
 
         block = create_is_blocked(project, rel, deleted_paths, existing_by_key)
         if block:
@@ -966,6 +970,19 @@ def validate_apply_plan(plan: Plan, project: Path) -> None:
     current_paths = {rel for rel, _path in iter_project_files(project)}
     existing_by_key = existing_path_keys(current_paths)
     errors: List[str] = []
+
+    write_targets: Dict[str, List[str]] = {}
+    for action in actions:
+        if action.kind == "CREATE":
+            write_targets.setdefault(action.path, []).append(f"CREATE {action.path}")
+        elif action.kind == "MOVE" and action.target is not None:
+            write_targets.setdefault(action.target, []).append(
+                f"MOVE {action.path} -> {action.target}"
+            )
+    for target, sources in sorted(write_targets.items()):
+        if len(sources) > 1:
+            collisions = ", ".join(sources)
+            errors.append(f"{target}: multiple actions write to the same path ({collisions})")
 
     for action in actions:
         if action.kind in {"DELETE", "MOVE"}:
