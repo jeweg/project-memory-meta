@@ -562,6 +562,86 @@ def test_customized_root_readme_is_ignored_under_force(tmp_path, monkeypatch):
     assert not any(action.path == "README.md" for action in plan.actions)
 
 
+def test_customized_pre_shipped_knowledge_file_is_ignored_without_force(
+    tmp_path,
+    monkeypatch,
+):
+    project = tmp_path / "project"
+    (project / "_knowledge").mkdir(parents=True)
+    project_state = b"# State\n\nReal project state filled in by the team.\n"
+    (project / "_knowledge" / "STATE.md").write_bytes(project_state)
+
+    template_state = b"# State\n\n<!-- bootstrap me -->\n"
+    desired = {"_knowledge/STATE.md": template_state}
+    desired_hashes = {
+        path: migration.normalized_hash(content) for path, content in desired.items()
+    }
+    analysis = migration.TemplateAnalysis(
+        desired=desired,
+        desired_hashes=desired_hashes,
+        sightings={(path, h) for path, h in desired_hashes.items()},
+        paths_seen=set(desired),
+    )
+
+    def fake_load_template_analysis(*args, **kwargs):
+        return analysis, "test"
+
+    monkeypatch.setattr(migration, "load_template_analysis", fake_load_template_analysis)
+
+    plan = migration.build_plan(
+        tmp_path / "template",
+        project,
+        force=False,
+        use_cache=False,
+        cache_dir=tmp_path / "cache",
+        allow_temp_fallback=False,
+    )
+
+    assert plan.ignored_count == 1
+    assert not any(action.path == "_knowledge/STATE.md" for action in plan.actions)
+
+
+def test_customized_pre_shipped_knowledge_file_is_ignored_under_force(
+    tmp_path,
+    monkeypatch,
+):
+    project = tmp_path / "project"
+    (project / "_knowledge" / "materials").mkdir(parents=True)
+    project_overview = b"# Materials Overview\n\nWhat the team's materials know.\n"
+    (project / "_knowledge" / "materials" / "OVERVIEW.md").write_bytes(project_overview)
+
+    template_overview = b"# Materials Overview\n\n<!-- template default -->\n"
+    desired = {"_knowledge/materials/OVERVIEW.md": template_overview}
+    desired_hashes = {
+        path: migration.normalized_hash(content) for path, content in desired.items()
+    }
+    analysis = migration.TemplateAnalysis(
+        desired=desired,
+        desired_hashes=desired_hashes,
+        sightings={(path, h) for path, h in desired_hashes.items()},
+        paths_seen=set(desired),
+    )
+
+    def fake_load_template_analysis(*args, **kwargs):
+        return analysis, "test"
+
+    monkeypatch.setattr(migration, "load_template_analysis", fake_load_template_analysis)
+
+    plan = migration.build_plan(
+        tmp_path / "template",
+        project,
+        force=True,
+        use_cache=False,
+        cache_dir=tmp_path / "cache",
+        allow_temp_fallback=False,
+    )
+
+    assert plan.ignored_count == 1
+    assert not any(
+        action.path == "_knowledge/materials/OVERVIEW.md" for action in plan.actions
+    )
+
+
 def test_pristine_template_readme_still_warns(tmp_path, monkeypatch):
     project = tmp_path / "project"
     project.mkdir()

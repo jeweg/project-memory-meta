@@ -210,6 +210,11 @@ SKIP_DIR_NAMES = {
 }
 CACHE_SCHEMA_VERSION = 3
 PROMPT_BLOCK_MARKER = "=" * 21
+# Template-shipped placeholders that the project is expected to populate.
+# A divergent copy at one of these paths is the project's own content, not
+# stale template residue, so it stays ignored even under --force. The
+# template still ships current content at these paths, so a brand-new
+# project gets the placeholder via the usual CREATE path.
 PRE_SHIPPED_KNOWLEDGE_FILES = {
     "_knowledge/STATE.md",
     "_knowledge/materials/INDEX.md",
@@ -757,7 +762,10 @@ def build_plan(
             legacy_target = legacy_target_for(rel)
             if legacy_target is None:
                 if rel in paths_seen:
-                    if rel in PROJECT_OWNED_OPT_OUT_DOCS:
+                    if (
+                        rel in PROJECT_OWNED_OPT_OUT_DOCS
+                        or rel in PRE_SHIPPED_KNOWLEDGE_FILES
+                    ):
                         ignored_count += 1
                         continue
                     if force:
