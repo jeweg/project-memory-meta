@@ -500,6 +500,102 @@ def test_stale_template_attic_gitkeep_does_not_remove_nonempty_dir(
     assert (attic / "keep.md").is_file()
 
 
+def test_customized_root_readme_is_ignored_without_force(tmp_path, monkeypatch):
+    project = tmp_path / "project"
+    project.mkdir()
+    (project / "README.md").write_bytes(b"# My Project\n\nProject-owned readme.\n")
+
+    template_readme = b"# Project Memory Template\n\nTemplate-shipped readme.\n"
+    analysis = migration.TemplateAnalysis(
+        desired={},
+        desired_hashes={},
+        sightings={("README.md", migration.normalized_hash(template_readme))},
+        paths_seen={"README.md"},
+    )
+
+    def fake_load_template_analysis(*args, **kwargs):
+        return analysis, "test"
+
+    monkeypatch.setattr(migration, "load_template_analysis", fake_load_template_analysis)
+
+    plan = migration.build_plan(
+        tmp_path / "template",
+        project,
+        force=False,
+        use_cache=False,
+        cache_dir=tmp_path / "cache",
+        allow_temp_fallback=False,
+    )
+
+    assert plan.ignored_count == 1
+    assert not any(action.path == "README.md" for action in plan.actions)
+
+
+def test_customized_root_readme_is_ignored_under_force(tmp_path, monkeypatch):
+    project = tmp_path / "project"
+    project.mkdir()
+    (project / "README.md").write_bytes(b"# My Project\n\nProject-owned readme.\n")
+
+    template_readme = b"# Project Memory Template\n\nTemplate-shipped readme.\n"
+    analysis = migration.TemplateAnalysis(
+        desired={},
+        desired_hashes={},
+        sightings={("README.md", migration.normalized_hash(template_readme))},
+        paths_seen={"README.md"},
+    )
+
+    def fake_load_template_analysis(*args, **kwargs):
+        return analysis, "test"
+
+    monkeypatch.setattr(migration, "load_template_analysis", fake_load_template_analysis)
+
+    plan = migration.build_plan(
+        tmp_path / "template",
+        project,
+        force=True,
+        use_cache=False,
+        cache_dir=tmp_path / "cache",
+        allow_temp_fallback=False,
+    )
+
+    assert plan.ignored_count == 1
+    assert not any(action.path == "README.md" for action in plan.actions)
+
+
+def test_pristine_template_readme_still_warns(tmp_path, monkeypatch):
+    project = tmp_path / "project"
+    project.mkdir()
+    template_readme = b"# Project Memory Template\n\nTemplate-shipped readme.\n"
+    (project / "README.md").write_bytes(template_readme)
+
+    analysis = migration.TemplateAnalysis(
+        desired={},
+        desired_hashes={},
+        sightings={("README.md", migration.normalized_hash(template_readme))},
+        paths_seen={"README.md"},
+    )
+
+    def fake_load_template_analysis(*args, **kwargs):
+        return analysis, "test"
+
+    monkeypatch.setattr(migration, "load_template_analysis", fake_load_template_analysis)
+
+    plan = migration.build_plan(
+        tmp_path / "template",
+        project,
+        force=False,
+        use_cache=False,
+        cache_dir=tmp_path / "cache",
+        allow_temp_fallback=False,
+    )
+
+    warn_actions = [
+        a for a in plan.actions if a.kind == "WARN" and a.path == "README.md"
+    ]
+    assert len(warn_actions) == 1
+    assert "setup artifact" in warn_actions[0].note
+
+
 def test_reference_sweep_advisory_prints_prompt():
     stream = io.StringIO()
 

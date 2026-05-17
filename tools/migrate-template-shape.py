@@ -191,6 +191,11 @@ class Console:
 
 
 ROOT_SETUP_DOCS = {"INSTRUCTIONS.md", "README.md", "README.txt"}
+# Subset of ROOT_SETUP_DOCS where a customized file is almost always the
+# project's own document, not stale template residue: every project that
+# isn't freshly bootstrapped has its own README. Customized files at these
+# paths stay ignored even under --force.
+PROJECT_OWNED_OPT_OUT_DOCS = {"README.md", "README.txt"}
 OPT_OUT_PREFIXES = ("_template-docs/",)
 SKIP_DIR_NAMES = {
     ".git",
@@ -752,6 +757,9 @@ def build_plan(
             legacy_target = legacy_target_for(rel)
             if legacy_target is None:
                 if rel in paths_seen:
+                    if rel in PROJECT_OWNED_OPT_OUT_DOCS:
+                        ignored_count += 1
+                        continue
                     if force:
                         if rel in desired:
                             add_delete(
