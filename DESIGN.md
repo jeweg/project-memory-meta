@@ -701,6 +701,94 @@ Deliberately not adopted from Karpathy:
 
 ---
 
+## Single-author by default (updated 2026-05-19)
+
+The template was designed and tested for single-author workflows. One
+contributor, one agent at a time, one branch touching the knowledge
+layer. Multi-author use is plausible but unvalidated, and adopters
+considering it should know where the design is expected to bend
+before they hit the pain.
+
+The root cause of the expected pain is a deliberate property of the
+template, not an accident: agents are instructed to rewrite affected
+sections rather than append (see "The AI is a maintainer, not a
+retriever" above and the corresponding rule in `AGENTS.md`). That
+keeps the curated layer reading as clean current state, with no
+"update:" blocks or changelog cruft. The same rewrite-in-place
+property is what makes parallel edits hard to merge. Two contributors
+editing the same section produce overlapping prose rewrites that
+text-level merge tools cannot resolve safely; the conflict is
+semantic, not lexical.
+
+The friction surface, ordered by expected severity:
+
+* `STATE.md`. The worst case. The hot list is the hottest example --
+  both contributors may have legitimate, contradictory reorderings
+  of what matters most right now. Three-way merge will not help.
+* `_knowledge/materials/INDEX.md`. The per-file `## <filename>`
+  section structure gives standard merge tools something to work
+  with, and parallel additions of new entries typically merge
+  cleanly. The risk is when agents reorder sections, group them, or
+  rewrite keyword lists on existing entries -- all behaviors the
+  current rules allow. When that happens, the conflict shape is the
+  same as STATE.md.
+* Working files in `_knowledge/materials/`. Mostly safe. New files
+  per session are the dominant authoring mode and merge trivially.
+  Edits to an existing materials file collide the same way any text
+  file does; nothing in the template makes this worse than vanilla
+  markdown editing.
+* `IDENTITY.md` and `VISION.md` (when introduced). Slow-changing by
+  design. Concurrent edits are rare in practice; when they happen,
+  the same semantic-conflict pattern applies as STATE.md but at
+  lower frequency.
+* `_agent-rules/` and the assembled `AGENTS.md` / `CLAUDE.md`.
+  Template-shipped, rarely edited per project. Conflicts here
+  operate on the same scale as any project's lint config or build
+  manifest.
+
+Mitigations available today, none validated empirically:
+
+* Serialize STATE.md edits during heavy sessions. Coordinate so only
+  one contributor touches the curated layer at a time. Cheap
+  socially, expensive at team scale.
+* Adopt per-section ownership conventions for STATE.md. Each
+  contributor owns specific sections; cross-section edits go through
+  the owner. Reduces collisions at the cost of slowing down what is
+  supposed to be a low-ceremony layer.
+* Split STATE.md into per-project files (the escape hatch already
+  described in "If a project outgrows this template" below). When
+  the multi-author problem is actually a multi-project problem in
+  disguise -- two contributors working on unrelated parts of the
+  same workspace -- the right answer is workspace-level splitting,
+  not coordination within one STATE.md.
+* Agent-mediated semantic merge. Speculative but interesting:
+  instead of running git's text merge on STATE.md, run an agent
+  over both branches with instructions to produce a semantically
+  coherent merged version. Agents already rewrite STATE.md as part
+  of normal use; resolving a conflict is structurally the same
+  operation with two inputs instead of one. Unproven, but the
+  property that makes the template hard to merge mechanically
+  (rewrite-in-place rather than append-only) is the property that
+  suggests the resolver should also work in prose rather than diff
+  hunks.
+
+The empirical test for any of this belongs in
+`project-memory-benchmark`, the sibling repo that exists to stress-
+test the template. The benchmark is the right home for "construct a
+contrived two-branch scenario, run the merge, observe the damage"
+experiments, including testing whether agent-mediated merge actually
+works.
+
+The current design stance is honest acknowledgment, not a
+recommendation. The template prioritizes low authoring overhead and
+rewrite-in-place maintenance, both of which trade against mechanical
+mergeability. Single-author workflows are the validated path. Multi-
+author workflows are plausible but should expect to design their own
+coordination layer on top, at least until the benchmark produces
+evidence either way.
+
+---
+
 ## If a project outgrows this template (updated 2026-05-12)
 
 The natural evolution path if a single STATE.md becomes unwieldy:
