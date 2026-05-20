@@ -97,7 +97,8 @@ def test_agent_reference_sweep_prompt_includes_project_memory_mappings():
     assert "`attic/` -> `_knowledge/attic/" not in prompt
     assert "root `attic/`" in prompt
     assert "Verify `_knowledge/materials/OVERVIEW.md`" in prompt
-    assert "not a template default or an old snapshot" in prompt
+    assert "external reader's and routing agent's perspective" in prompt
+    assert "not just the current shape of `materials/`" in prompt
     assert "freshness markers" in prompt
     assert "ambiguous matches" in prompt
 
@@ -110,7 +111,8 @@ def test_agent_reference_sweep_prompt_calls_out_created_overview():
     assert "_knowledge/materials/OVERVIEW.md" in prompt
     assert "still need to be populated" in prompt
     assert "template default banner" in prompt
-    assert "do not leave it as generic template text" in prompt
+    assert "Summary, Description, Keywords, and Can Answer" in prompt
+    assert "file-by-file inventory" in prompt
 
 
 def test_legacy_attic_collapses_into_archive():
@@ -608,12 +610,12 @@ def test_customized_pre_shipped_knowledge_file_is_ignored_under_force(
     monkeypatch,
 ):
     project = tmp_path / "project"
-    (project / "_knowledge" / "materials").mkdir(parents=True)
-    project_overview = b"# Materials Overview\n\nWhat the team's materials know.\n"
-    (project / "_knowledge" / "materials" / "OVERVIEW.md").write_bytes(project_overview)
+    (project / "_knowledge").mkdir(parents=True)
+    project_state = b"# State\n\nReal project state filled in by the team.\n"
+    (project / "_knowledge" / "STATE.md").write_bytes(project_state)
 
-    template_overview = b"# Materials Overview\n\n<!-- template default -->\n"
-    desired = {"_knowledge/materials/OVERVIEW.md": template_overview}
+    template_state = b"# State\n\n<!-- template default -->\n"
+    desired = {"_knowledge/STATE.md": template_state}
     desired_hashes = {
         path: migration.normalized_hash(content) for path, content in desired.items()
     }
@@ -633,6 +635,124 @@ def test_customized_pre_shipped_knowledge_file_is_ignored_under_force(
         tmp_path / "template",
         project,
         force=True,
+        use_cache=False,
+        cache_dir=tmp_path / "cache",
+        allow_temp_fallback=False,
+    )
+
+    assert plan.ignored_count == 1
+    assert not any(
+        action.path == "_knowledge/STATE.md" for action in plan.actions
+    )
+
+
+def test_old_shape_overview_is_refreshed_without_force(tmp_path, monkeypatch):
+    project = tmp_path / "project"
+    overview = project / "_knowledge" / "materials" / "OVERVIEW.md"
+    overview.parent.mkdir(parents=True)
+    overview.write_text(
+        "# Dashboard -- Knowledge Base Overview\n\n"
+        "This materials namespace captures dashboard notes.\n\n"
+        "## Keywords\n\n"
+        "dashboard, git, project memory\n\n"
+        "## Coverage\n\n"
+        "* Product sketch: Working coverage of the dashboard concept.\n",
+        encoding="utf-8",
+    )
+
+    template_overview = (
+        b"> NOTE: This is template default content. Replace before use.\n"
+        b"\n"
+        b"# <Project Name> -- Overview (updated YYYY-MM-DD)\n"
+        b"\n"
+        b"## Summary\n\n<Exactly one sentence.>\n"
+        b"\n"
+        b"## Description\n\n<Description.>\n"
+        b"\n"
+        b"## Keywords\n\n<Keywords.>\n"
+        b"\n"
+        b"## Can Answer\n\n* <Question family.>\n"
+    )
+    desired = {"_knowledge/materials/OVERVIEW.md": template_overview}
+    desired_hashes = {
+        path: migration.normalized_hash(content) for path, content in desired.items()
+    }
+    analysis = migration.TemplateAnalysis(
+        desired=desired,
+        desired_hashes=desired_hashes,
+        sightings={(path, h) for path, h in desired_hashes.items()},
+        paths_seen=set(desired),
+    )
+
+    def fake_load_template_analysis(*args, **kwargs):
+        return analysis, "test"
+
+    monkeypatch.setattr(migration, "load_template_analysis", fake_load_template_analysis)
+
+    plan = migration.build_plan(
+        tmp_path / "template",
+        project,
+        force=False,
+        use_cache=False,
+        cache_dir=tmp_path / "cache",
+        allow_temp_fallback=False,
+    )
+
+    delete_actions = [
+        a for a in plan.actions
+        if a.kind == "DELETE" and a.path == "_knowledge/materials/OVERVIEW.md"
+    ]
+    create_actions = [
+        a for a in plan.actions
+        if a.kind == "CREATE" and a.path == "_knowledge/materials/OVERVIEW.md"
+    ]
+    assert len(delete_actions) == 1
+    assert "discovery-profile shape" in delete_actions[0].note
+    assert len(create_actions) == 1
+
+    migration.apply_plan(plan, project, Console(color="never", stream=io.StringIO()))
+
+    assert overview.read_bytes() == template_overview
+
+
+def test_discovery_profile_overview_is_ignored_without_force(tmp_path, monkeypatch):
+    project = tmp_path / "project"
+    overview = project / "_knowledge" / "materials" / "OVERVIEW.md"
+    overview.parent.mkdir(parents=True)
+    overview.write_text(
+        "# Dashboard -- Overview\n\n"
+        "## Summary\n\n"
+        "Dashboard tracks project state.\n\n"
+        "## Description\n\n"
+        "Dashboard helps inspect projects.\n\n"
+        "## Keywords\n\n"
+        "dashboard, git, project memory\n\n"
+        "## Can Answer\n\n"
+        "* What projects are out of sync?\n",
+        encoding="utf-8",
+    )
+
+    template_overview = b"# <Project Name> -- Overview\n\n## Summary\n"
+    desired = {"_knowledge/materials/OVERVIEW.md": template_overview}
+    desired_hashes = {
+        path: migration.normalized_hash(content) for path, content in desired.items()
+    }
+    analysis = migration.TemplateAnalysis(
+        desired=desired,
+        desired_hashes=desired_hashes,
+        sightings={(path, h) for path, h in desired_hashes.items()},
+        paths_seen=set(desired),
+    )
+
+    def fake_load_template_analysis(*args, **kwargs):
+        return analysis, "test"
+
+    monkeypatch.setattr(migration, "load_template_analysis", fake_load_template_analysis)
+
+    plan = migration.build_plan(
+        tmp_path / "template",
+        project,
+        force=False,
         use_cache=False,
         cache_dir=tmp_path / "cache",
         allow_temp_fallback=False,
@@ -702,7 +822,8 @@ def test_reference_sweep_advisory_mentions_created_overview():
     output = stream.getvalue()
     assert "populate the default knowledge files" in output
     assert "_knowledge/materials/OVERVIEW.md" in output
-    assert "do not leave it as generic template text" in output
+    assert "Summary, Description, Keywords, and Can Answer" in output
+    assert "file-by-file inventory" in output
 
 
 def test_reference_sweep_advisory_colors_prompt_block():
@@ -726,7 +847,7 @@ def test_main_does_not_print_reference_sweep_advisory_for_noop_plan(
     overview = project / "_knowledge" / "materials" / "OVERVIEW.md"
     overview.parent.mkdir(parents=True)
     overview.write_text(
-        "# Real Overview\n\nThis project has populated materials coverage.\n",
+        "# Real Overview\n\nThis project has a populated discovery profile.\n",
         encoding="utf-8",
     )
     template.mkdir()
@@ -778,7 +899,7 @@ def test_main_prints_follow_up_for_existing_default_overview(
     overview.write_text(
         "> NOTE: This is template default content. Replace before use.\n"
         "\n"
-        "# <Project Name> -- Knowledge Base Overview (updated YYYY-MM-DD)\n",
+        "# <Project Name> -- Overview (updated YYYY-MM-DD)\n",
         encoding="utf-8",
     )
     template.mkdir()
@@ -816,7 +937,7 @@ def test_main_prints_follow_up_for_existing_default_overview(
     assert "No applicable changes." in output
     assert "Recommended follow-up:" in output
     assert "_knowledge/materials/OVERVIEW.md" in output
-    assert "do not leave it as generic template text" in output
+    assert "Summary, Description, Keywords, and Can Answer" in output
 
 
 def test_main_prints_follow_up_for_existing_default_state(
@@ -871,27 +992,13 @@ def test_main_prints_follow_up_for_existing_default_state(
     assert "_knowledge/STATE.md" in output
 
 
-def test_knowledge_files_needing_bootstrap_ignores_created_index(tmp_path):
+def test_knowledge_files_needing_bootstrap_ignores_index_file(tmp_path):
     project = tmp_path / "project"
-    project.mkdir()
-    plan = Plan(
-        actions=[
-            Action(
-                "CREATE",
-                "_knowledge/materials/INDEX.md",
-                "current template content",
-                b"",
-            )
-        ],
-        ok_count=0,
-        ignored_count=0,
-        sightings_count=1,
-        sighted_paths_count=1,
-        desired_count=1,
-        cache_status="disabled",
-    )
+    index = project / "_knowledge" / "materials" / "INDEX.md"
+    index.parent.mkdir(parents=True)
+    index.write_text("<!-- template index stub -->\n", encoding="utf-8")
 
-    assert migration.knowledge_files_needing_bootstrap(project, plan) == []
+    assert migration.knowledge_files_needing_bootstrap(project) == []
 
 
 def test_main_does_not_print_reference_sweep_advisory_for_dry_run(
@@ -1050,7 +1157,7 @@ def test_main_follow_up_names_created_overview(
     output = capsys.readouterr().out
     assert result == 0
     assert "_knowledge/materials/OVERVIEW.md" in output
-    assert "do not leave it as generic template text" in output
+    assert "Summary, Description, Keywords, and Can Answer" in output
 
 
 def test_agent_reference_sweep_prompt_calls_out_modular_rules_when_added():

@@ -219,14 +219,22 @@ BANNERED_BOOTSTRAP_KNOWLEDGE_FILES = (
 )
 # Template-shipped placeholders that the project is expected to populate.
 # A divergent copy at one of these paths is the project's own content, not
-# stale template residue, so it stays ignored even under --force. The
-# template still ships current content at these paths, so a brand-new
-# project gets the placeholder via the usual CREATE path.
+# stale template residue, so it stays ignored even under --force. Exception:
+# old-shape OVERVIEW.md files are refreshed by content inspection because the
+# discovery-profile contract changed. The template still ships current content
+# at these paths, so a brand-new project gets the placeholder via the usual
+# CREATE path.
 PRE_SHIPPED_KNOWLEDGE_FILES = {
     STATE_PATH,
     "_knowledge/materials/INDEX.md",
     MATERIALS_OVERVIEW_PATH,
 }
+OVERVIEW_PROFILE_HEADINGS = (
+    "Summary",
+    "Description",
+    "Keywords",
+    "Can Answer",
+)
 PRE_GIT_TEMPLATE_HASHES = {
     ".cursor/rules/follow-agents-md.mdc": (
         "beb528e961557fae7126bc70b05c37affaf48cce1e569a9c5284d5ce144032b7"
@@ -770,6 +778,19 @@ def build_plan(
             if legacy_target is None:
                 if rel in paths_seen:
                     if (
+                        rel == MATERIALS_OVERVIEW_PATH
+                        and rel in desired
+                        and not overview_has_discovery_profile_shape(file_content)
+                    ):
+                        add_delete(
+                            actions,
+                            deleted_paths,
+                            rel,
+                            "OVERVIEW.md does not use current discovery-profile shape; will refresh from template",
+                            file_hash,
+                        )
+                        continue
+                    if (
                         rel in PROJECT_OWNED_OPT_OUT_DOCS
                         or rel in PRE_SHIPPED_KNOWLEDGE_FILES
                     ):
@@ -1137,15 +1158,6 @@ def apply_plan(plan: Plan, project: Path, console: Console | None = None) -> Non
                 )
 
 
-def created_pre_shipped_knowledge_files(plan: Plan) -> List[str]:
-    created = {
-        action.path
-        for action in plan.actions
-        if action.kind == "CREATE" and action.path in PRE_SHIPPED_KNOWLEDGE_FILES
-    }
-    return sorted(created)
-
-
 def has_template_default_banner(content: bytes) -> bool:
     text = normalize_newlines(content).decode("utf-8", errors="replace")
     for line in text.splitlines():
@@ -1153,6 +1165,23 @@ def has_template_default_banner(content: bytes) -> bool:
         if stripped:
             return stripped.startswith(">") and TEMPLATE_DEFAULT_SENTINEL in stripped
     return False
+
+
+def overview_has_discovery_profile_shape(content: bytes) -> bool:
+    text = normalize_newlines(content).decode("utf-8", errors="replace")
+    headings = [
+        line[3:].strip()
+        for line in text.splitlines()
+        if line.startswith("## ")
+    ]
+    next_index = 0
+    for expected in OVERVIEW_PROFILE_HEADINGS:
+        try:
+            found_at = headings.index(expected, next_index)
+        except ValueError:
+            return False
+        next_index = found_at + 1
+    return True
 
 
 def default_knowledge_files_after_migration(project: Path) -> List[str]:
@@ -1164,10 +1193,7 @@ def default_knowledge_files_after_migration(project: Path) -> List[str]:
     return defaults
 
 
-def knowledge_files_needing_bootstrap(
-    project: Path,
-    plan: Plan,
-) -> List[str]:
+def knowledge_files_needing_bootstrap(project: Path) -> List[str]:
     """Return bannered knowledge files that still need project context.
 
     `INDEX.md` is intentionally left to the index-membership checker; it does
@@ -1207,7 +1233,7 @@ def agent_reference_sweep_prompt(
         )
         if MATERIALS_OVERVIEW_PATH in bootstrap_files:
             lines.append(
-                "In particular, make sure `OVERVIEW.md` describes what this project's materials know now; do not leave it as generic template text."
+                "In particular, make sure `OVERVIEW.md` uses the project discovery profile shape: Summary, Description, Keywords, and Can Answer. Do not leave it as generic template text or a file-by-file inventory of materials."
             )
 
     if modular_rules_added:
@@ -1218,7 +1244,7 @@ Note: this migration introduced the modular agent-rules system. `AGENTS.md` and 
 
     lines.append(
         """
-Verify `_knowledge/materials/OVERVIEW.md` as part of the sweep. It should describe the current shape of `materials/`, not a template default or an old snapshot. Update it only if the materials namespace has actually changed.
+Verify `_knowledge/materials/OVERVIEW.md` as part of the sweep. It should describe the project from an external reader's and routing agent's perspective, not just the current shape of `materials/`, a template default, or an old snapshot. Update it only if the project-facing description, keywords, or question families have actually changed.
 
 Then search the entire workspace, not only `_knowledge/`, for stale references to legacy template paths and update only references that clearly point to renamed project memory locations.
 
@@ -1388,7 +1414,7 @@ def main(argv: Sequence[str] | None = None, *, prog: str | None = None) -> int:
     if not actionable:
         console.write()
         console.success("No applicable changes.")
-        knowledge_files = knowledge_files_needing_bootstrap(project, plan)
+        knowledge_files = knowledge_files_needing_bootstrap(project)
         if knowledge_files:
             print_agent_reference_sweep_advisory(
                 console,
@@ -1418,7 +1444,7 @@ def main(argv: Sequence[str] | None = None, *, prog: str | None = None) -> int:
     console.success("Done.")
     print_agent_reference_sweep_advisory(
         console,
-        knowledge_files_needing_bootstrap(project, plan),
+        knowledge_files_needing_bootstrap(project),
         modular_rules_added=created_modular_rules_system(plan),
     )
     return 0

@@ -278,20 +278,42 @@ It holds three kinds of files:
   summarize or cross-reference what is useful, create indexed notes
   when discoverability matters, and ignore what is irrelevant or
   unsupported.
-* Canonical artifacts (UPPERCASE) describing the namespace:
+* Canonical artifacts (UPPERCASE) making the namespace discoverable:
   `INDEX.md` and `OVERVIEW.md`.
 
 `INDEX.md` is internal-facing: a per-file keyword index that lets
 agents inside the project find relevant material without reading
-everything. `OVERVIEW.md` is external-facing: a one-paragraph
-description of what the project knows, plus a project-level keyword
-list and a coverage section. It is the announcement that lets
-external agents and MCP servers discover the project exists and
-decide whether to ask it about specific topics. OVERVIEW.md is an
-announcement, not a license to serve `materials/` wholesale --
-whether and how to expose any specific file is a separate decision
-the project makes when it has decided what is safe to share, with
-whatever filtering it then designs.
+everything. `OVERVIEW.md` is external-facing: a project discovery
+profile and compact landing README for the project as represented by
+the materials. It should say what the project is, what it is making or
+investigating, what it may be aiming to become, and when another agent
+should query this project as a knowledge base. It is the announcement
+that lets external agents and MCP servers discover the project exists
+and decide whether to ask it about specific topics.
+
+The first paragraph of OVERVIEW.md must not be a directory inventory.
+Phrases like "this materials namespace captures..." are attractive to
+agents because the file lives under `materials/`, but they are the
+wrong reader model. `INDEX.md` is the per-file inventory. OVERVIEW.md
+is the project's face. Its optional references to specific materials
+should serve the reader's decision about whether to query the project,
+not prove that each note has been cataloged. OVERVIEW.md is an
+announcement, not a license to serve `materials/` wholesale -- whether
+and how to expose any specific file is a separate decision the project
+makes when it has decided what is safe to share, with whatever
+filtering it then designs.
+
+The shipped OVERVIEW.md shape is intentionally simple and tool-friendly:
+
+* `Summary`: exactly one sentence for project lists, dashboards, and
+  search results.
+* `Description`: one to three short paragraphs for humans and agents
+  that need to understand what the project is about. It is not a
+  setup guide, daily status report, or README manual.
+* `Keywords`: broad, alias-rich retrieval terms for recall.
+* `Can Answer`: agent-facing question families that improve precision
+  after keyword matching. This is the routing layer that tells an
+  agent what kinds of problems are worth querying the project for.
 
 `INDEX.md` deliberately indexes agent-created markdown working notes,
 not every possible source artifact a human drops into `materials/`.
@@ -306,11 +328,12 @@ discovery path. When a human-added source file matters, the agent can
 create or update an indexed working note that summarizes or points at
 it.
 
-OVERVIEW.md describes only `materials/`, not the curated layer
+OVERVIEW.md is derived from `materials/`, not from the curated layer
 (STATE, IDENTITY, VISION). The curated layer is internal scaffolding
 and is not externally exposed. This separation matters: an external
-agent should learn what the project knows without learning the
-project's internal worldview, operational state, or ambitions.
+agent should learn what the project is about and what it can answer
+without learning the project's internal worldview, operational state,
+or ambitions.
 
 Until 2026-05-12, OVERVIEW.md was treated as "earned" alongside
 IDENTITY.md and VISION.md. That was wrong. OVERVIEW.md serves an
@@ -324,6 +347,19 @@ session.
 The asymmetry stands: STATE / INDEX / OVERVIEW are always present
 (shipped pre-created); IDENTITY / VISION are earned (introduced
 manually when warranted).
+
+The 2026-05-20 discovery-profile change is a narrow exception to the
+migration tool's usual hash-and-ownership conservatism. Existing
+OVERVIEW.md files generated under the previous contract often read as
+materials inventories, and their hashes are project-specific, so the
+tool cannot identify them by historical template hash alone. During
+migration, `_knowledge/materials/OVERVIEW.md` is inspected for the
+current H2 profile headings: Summary, Description, Keywords, and Can
+Answer. If they are absent, the file is treated as stale
+template-derived shape and refreshed to the current stub; the
+follow-up prompt then asks an agent to populate it from actual project
+context. This exception is intentionally limited to OVERVIEW.md
+because downstream project-discovery tools depend on its structure.
 
 The important adopter-facing point is that `materials/` is a shared
 project knowledge namespace, not a private dump folder and not a
@@ -574,8 +610,8 @@ What it checks:
 
 What it does not check. Anything that requires meaning is out of
 scope by design: whether the hot list still reflects current
-priorities, whether OVERVIEW.md still describes the namespace's
-actual shape, whether freshness markers are honest, whether
+priorities, whether OVERVIEW.md still describes the project discovery
+profile, whether freshness markers are honest, whether
 materials files have the role they purport to. Those stay agent
 responsibilities prompted by `AGENTS.md`'s audit guidance.
 

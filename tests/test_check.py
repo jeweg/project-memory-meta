@@ -67,17 +67,23 @@ CLEAN_STATE_MD = (
 )
 
 CLEAN_OVERVIEW_MD = (
-    "# Foo Project -- Knowledge Base Overview (updated 2026-05-14)\n"
+    "# Foo Project -- Overview (updated 2026-05-14)\n"
+    "\n"
+    "## Summary\n"
     "\n"
     "Foo is a project that does foo.\n"
+    "\n"
+    "## Description\n"
+    "\n"
+    "Foo exists to make foo easier to understand.\n"
     "\n"
     "## Keywords\n"
     "\n"
     "foo, bar, baz\n"
     "\n"
-    "## Coverage\n"
+    "## Can Answer\n"
     "\n"
-    "* foo: Working / one-line description\n"
+    "* What is foo for?\n"
 )
 
 EMPTY_INDEX_MD = (
@@ -139,7 +145,7 @@ def test_overview_banner_flagged_as_unbootstrapped(tmp_path):
     banner = (
         "> NOTE: This is template default content. Replace before use.\n"
         "\n"
-        "# <Project Name> -- Knowledge Base Overview\n"
+        "# <Project Name> -- Overview\n"
     )
     _make_tree(tmp_path, overview=banner)
     findings = _findings(tmp_path)
