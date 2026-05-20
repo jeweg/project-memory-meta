@@ -333,18 +333,23 @@ def test_real_placeholder_in_prose_is_still_flagged(tmp_path):
 
 
 # ---------------------------------------------------------------------------
-# Finding 3: docstring on list_working_files must not lie about lowercase
+# Finding 3: list_working_files must enforce lowercase working-note scope
 # ---------------------------------------------------------------------------
 
 
-def test_list_working_files_docstring_does_not_claim_lowercase():
-    """Either the script enforces lowercase or the docstring drops the
-    claim. Right now we do neither, which is the worst of both."""
-    doc = (check.list_working_files.__doc__ or "").lower()
-    assert "lowercase" not in doc, (
-        "docstring still claims to list 'lowercase' files; "
-        "either implement the check or drop the word from the docstring"
+def test_list_working_files_keeps_human_markdown_sources_out_of_membership(tmp_path):
+    _make_tree(
+        tmp_path,
+        index="## foo.md\n\nfoo, lowercase, working, note\n",
+        extra_materials={
+            "foo.md": "# Foo\n",
+            "Meeting Notes.md": "# Human-added source\n",
+        },
     )
+    materials_dir = tmp_path / "_knowledge" / "materials"
+
+    assert check.list_working_files(materials_dir) == ["foo.md"]
+    assert check.check_index_membership(tmp_path) == []
 
 
 # ---------------------------------------------------------------------------

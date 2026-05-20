@@ -96,6 +96,8 @@ def test_agent_reference_sweep_prompt_includes_project_memory_mappings():
     assert "_agents/attic/` and `_attic/` -> `_knowledge/archive/" in prompt
     assert "`attic/` -> `_knowledge/attic/" not in prompt
     assert "root `attic/`" in prompt
+    assert "Verify `_knowledge/materials/OVERVIEW.md`" in prompt
+    assert "not a template default or an old snapshot" in prompt
     assert "freshness markers" in prompt
     assert "ambiguous matches" in prompt
 
@@ -106,7 +108,7 @@ def test_agent_reference_sweep_prompt_calls_out_created_overview():
     )
 
     assert "_knowledge/materials/OVERVIEW.md" in prompt
-    assert "created these pre-shipped knowledge files" in prompt
+    assert "still need to be populated" in prompt
     assert "template default banner" in prompt
     assert "do not leave it as generic template text" in prompt
 
@@ -686,6 +688,7 @@ def test_reference_sweep_advisory_prints_prompt():
     assert "Use this prompt: =====================>" in output
     assert "<===================== end prompt" in output
     assert "post-migration consistency sweep" in output
+    assert "Verify `_knowledge/materials/OVERVIEW.md`" in output
 
 
 def test_reference_sweep_advisory_mentions_created_overview():
@@ -697,7 +700,7 @@ def test_reference_sweep_advisory_mentions_created_overview():
     )
 
     output = stream.getvalue()
-    assert "populate the created default knowledge files" in output
+    assert "populate the default knowledge files" in output
     assert "_knowledge/materials/OVERVIEW.md" in output
     assert "do not leave it as generic template text" in output
 
@@ -720,7 +723,12 @@ def test_main_does_not_print_reference_sweep_advisory_for_noop_plan(
 ):
     project = tmp_path / "project"
     template = tmp_path / "template"
-    project.mkdir()
+    overview = project / "_knowledge" / "materials" / "OVERVIEW.md"
+    overview.parent.mkdir(parents=True)
+    overview.write_text(
+        "# Real Overview\n\nThis project has populated materials coverage.\n",
+        encoding="utf-8",
+    )
     template.mkdir()
 
     def fake_require_template_repo(path):
@@ -758,6 +766,134 @@ def test_main_does_not_print_reference_sweep_advisory_for_noop_plan(
     assert "post-migration consistency sweep" not in output
 
 
+def test_main_prints_follow_up_for_existing_default_overview(
+    tmp_path,
+    capsys,
+    monkeypatch,
+):
+    project = tmp_path / "project"
+    template = tmp_path / "template"
+    overview = project / "_knowledge" / "materials" / "OVERVIEW.md"
+    overview.parent.mkdir(parents=True)
+    overview.write_text(
+        "> NOTE: This is template default content. Replace before use.\n"
+        "\n"
+        "# <Project Name> -- Knowledge Base Overview (updated YYYY-MM-DD)\n",
+        encoding="utf-8",
+    )
+    template.mkdir()
+
+    def fake_require_template_repo(path):
+        assert path == template.resolve()
+
+    def fake_build_plan(*args, **kwargs):
+        return Plan(
+            actions=[],
+            ok_count=5,
+            ignored_count=34,
+            sightings_count=59,
+            sighted_paths_count=26,
+            desired_count=5,
+            cache_status="disabled",
+        )
+
+    monkeypatch.setattr(migration, "require_template_repo", fake_require_template_repo)
+    monkeypatch.setattr(migration, "build_plan", fake_build_plan)
+
+    result = migration.main(
+        [
+            "--template",
+            str(template),
+            "--project",
+            str(project),
+            "--color",
+            "never",
+        ]
+    )
+
+    output = capsys.readouterr().out
+    assert result == 0
+    assert "No applicable changes." in output
+    assert "Recommended follow-up:" in output
+    assert "_knowledge/materials/OVERVIEW.md" in output
+    assert "do not leave it as generic template text" in output
+
+
+def test_main_prints_follow_up_for_existing_default_state(
+    tmp_path,
+    capsys,
+    monkeypatch,
+):
+    project = tmp_path / "project"
+    template = tmp_path / "template"
+    state = project / "_knowledge" / "STATE.md"
+    state.parent.mkdir(parents=True)
+    state.write_text(
+        "> NOTE: This is template default content. Replace before use.\n"
+        "\n"
+        "# <Project Name> -- Project State\n",
+        encoding="utf-8",
+    )
+    template.mkdir()
+
+    def fake_require_template_repo(path):
+        assert path == template.resolve()
+
+    def fake_build_plan(*args, **kwargs):
+        return Plan(
+            actions=[],
+            ok_count=5,
+            ignored_count=34,
+            sightings_count=59,
+            sighted_paths_count=26,
+            desired_count=5,
+            cache_status="disabled",
+        )
+
+    monkeypatch.setattr(migration, "require_template_repo", fake_require_template_repo)
+    monkeypatch.setattr(migration, "build_plan", fake_build_plan)
+
+    result = migration.main(
+        [
+            "--template",
+            str(template),
+            "--project",
+            str(project),
+            "--color",
+            "never",
+        ]
+    )
+
+    output = capsys.readouterr().out
+    assert result == 0
+    assert "No applicable changes." in output
+    assert "Recommended follow-up:" in output
+    assert "_knowledge/STATE.md" in output
+
+
+def test_knowledge_files_needing_bootstrap_ignores_created_index(tmp_path):
+    project = tmp_path / "project"
+    project.mkdir()
+    plan = Plan(
+        actions=[
+            Action(
+                "CREATE",
+                "_knowledge/materials/INDEX.md",
+                "current template content",
+                b"",
+            )
+        ],
+        ok_count=0,
+        ignored_count=0,
+        sightings_count=1,
+        sighted_paths_count=1,
+        desired_count=1,
+        cache_status="disabled",
+    )
+
+    assert migration.knowledge_files_needing_bootstrap(project, plan) == []
+
+
 def test_main_does_not_print_reference_sweep_advisory_for_dry_run(
     tmp_path,
     capsys,
@@ -773,7 +909,14 @@ def test_main_does_not_print_reference_sweep_advisory_for_dry_run(
 
     def fake_build_plan(*args, **kwargs):
         return Plan(
-            actions=[Action("CREATE", "_knowledge/STATE.md", "current template content", b"")],
+            actions=[
+                Action(
+                    "CREATE",
+                    "_knowledge/STATE.md",
+                    "current template content",
+                    b"> NOTE: This is template default content. Replace before use.\n",
+                )
+            ],
             ok_count=0,
             ignored_count=0,
             sightings_count=1,
@@ -819,7 +962,14 @@ def test_main_prints_reference_sweep_advisory_after_applying_changes(
 
     def fake_build_plan(*args, **kwargs):
         return Plan(
-            actions=[Action("CREATE", "_knowledge/STATE.md", "current template content", b"")],
+            actions=[
+                Action(
+                    "CREATE",
+                    "_knowledge/STATE.md",
+                    "current template content",
+                    b"> NOTE: This is template default content. Replace before use.\n",
+                )
+            ],
             ok_count=0,
             ignored_count=0,
             sightings_count=1,
@@ -871,7 +1021,7 @@ def test_main_follow_up_names_created_overview(
                     "CREATE",
                     "_knowledge/materials/OVERVIEW.md",
                     "current template content",
-                    b"",
+                    b"> NOTE: This is template default content. Replace before use.\n",
                 )
             ],
             ok_count=0,
@@ -947,7 +1097,7 @@ def test_reference_sweep_advisory_combines_followups_when_both_apply():
 
     output = stream.getvalue()
     assert (
-        "Ask an agent to populate the created default knowledge files, "
+        "Ask an agent to populate the default knowledge files, "
         "note that AGENTS.md is now generated from `_agent-rules/*.md`, and "
         "sweep this workspace for stale path references."
     ) in output

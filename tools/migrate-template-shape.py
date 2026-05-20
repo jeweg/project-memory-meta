@@ -210,15 +210,22 @@ SKIP_DIR_NAMES = {
 }
 CACHE_SCHEMA_VERSION = 3
 PROMPT_BLOCK_MARKER = "=" * 21
+TEMPLATE_DEFAULT_SENTINEL = "template default content"
+STATE_PATH = "_knowledge/STATE.md"
+MATERIALS_OVERVIEW_PATH = "_knowledge/materials/OVERVIEW.md"
+BANNERED_BOOTSTRAP_KNOWLEDGE_FILES = (
+    STATE_PATH,
+    MATERIALS_OVERVIEW_PATH,
+)
 # Template-shipped placeholders that the project is expected to populate.
 # A divergent copy at one of these paths is the project's own content, not
 # stale template residue, so it stays ignored even under --force. The
 # template still ships current content at these paths, so a brand-new
 # project gets the placeholder via the usual CREATE path.
 PRE_SHIPPED_KNOWLEDGE_FILES = {
-    "_knowledge/STATE.md",
+    STATE_PATH,
     "_knowledge/materials/INDEX.md",
-    "_knowledge/materials/OVERVIEW.md",
+    MATERIALS_OVERVIEW_PATH,
 }
 PRE_GIT_TEMPLATE_HASHES = {
     ".cursor/rules/follow-agents-md.mdc": (
@@ -1139,6 +1146,36 @@ def created_pre_shipped_knowledge_files(plan: Plan) -> List[str]:
     return sorted(created)
 
 
+def has_template_default_banner(content: bytes) -> bool:
+    text = normalize_newlines(content).decode("utf-8", errors="replace")
+    for line in text.splitlines():
+        stripped = line.strip()
+        if stripped:
+            return stripped.startswith(">") and TEMPLATE_DEFAULT_SENTINEL in stripped
+    return False
+
+
+def default_knowledge_files_after_migration(project: Path) -> List[str]:
+    defaults = []
+    for rel_path in BANNERED_BOOTSTRAP_KNOWLEDGE_FILES:
+        path = project / Path(rel_path)
+        if path.is_file() and has_template_default_banner(path.read_bytes()):
+            defaults.append(rel_path)
+    return defaults
+
+
+def knowledge_files_needing_bootstrap(
+    project: Path,
+    plan: Plan,
+) -> List[str]:
+    """Return bannered knowledge files that still need project context.
+
+    `INDEX.md` is intentionally left to the index-membership checker; it does
+    not need project-context population just because the migration created it.
+    """
+    return sorted(default_knowledge_files_after_migration(project))
+
+
 def created_modular_rules_system(plan: Plan) -> bool:
     return any(
         action.kind == "CREATE" and action.path == "_agent-rules/compose.py"
@@ -1147,28 +1184,28 @@ def created_modular_rules_system(plan: Plan) -> bool:
 
 
 def agent_reference_sweep_prompt(
-    created_knowledge_files: Sequence[str] = (),
+    knowledge_files_to_bootstrap: Sequence[str] = (),
     modular_rules_added: bool = False,
 ) -> str:
-    created_files = list(created_knowledge_files)
+    bootstrap_files = list(knowledge_files_to_bootstrap)
     lines = ["Please do a post-migration consistency sweep for this Project Memory workspace."]
 
-    if created_files:
+    if bootstrap_files:
         lines.extend(
             [
                 "",
-                "The migration created these pre-shipped knowledge files from template defaults:",
+                "These pre-shipped knowledge files still need to be populated from project context:",
                 "",
             ]
         )
-        lines.extend(f"* `{path}`" for path in created_files)
+        lines.extend(f"* `{path}`" for path in bootstrap_files)
         lines.extend(
             [
                 "",
                 "Populate each from the actual project context and remove any template default banner or placeholder content.",
             ]
         )
-        if "_knowledge/materials/OVERVIEW.md" in created_files:
+        if MATERIALS_OVERVIEW_PATH in bootstrap_files:
             lines.append(
                 "In particular, make sure `OVERVIEW.md` describes what this project's materials know now; do not leave it as generic template text."
             )
@@ -1181,6 +1218,8 @@ Note: this migration introduced the modular agent-rules system. `AGENTS.md` and 
 
     lines.append(
         """
+Verify `_knowledge/materials/OVERVIEW.md` as part of the sweep. It should describe the current shape of `materials/`, not a template default or an old snapshot. Update it only if the materials namespace has actually changed.
+
 Then search the entire workspace, not only `_knowledge/`, for stale references to legacy template paths and update only references that clearly point to renamed project memory locations.
 
 Apply these mappings where they preserve meaning:
@@ -1208,15 +1247,15 @@ Report:
 
 def print_agent_reference_sweep_advisory(
     console: Console,
-    created_knowledge_files: Sequence[str] = (),
+    knowledge_files_to_bootstrap: Sequence[str] = (),
     modular_rules_added: bool = False,
 ) -> None:
     console.write()
     console.heading("Recommended follow-up:")
 
     actions: List[str] = []
-    if created_knowledge_files:
-        actions.append("populate the created default knowledge files")
+    if knowledge_files_to_bootstrap:
+        actions.append("populate the default knowledge files")
     if modular_rules_added:
         actions.append(
             "note that AGENTS.md is now generated from `_agent-rules/*.md`"
@@ -1237,7 +1276,7 @@ def print_agent_reference_sweep_advisory(
     console.write(
         console.style(
             agent_reference_sweep_prompt(
-                created_knowledge_files,
+                knowledge_files_to_bootstrap,
                 modular_rules_added=modular_rules_added,
             ),
             "review",
@@ -1349,6 +1388,13 @@ def main(argv: Sequence[str] | None = None, *, prog: str | None = None) -> int:
     if not actionable:
         console.write()
         console.success("No applicable changes.")
+        knowledge_files = knowledge_files_needing_bootstrap(project, plan)
+        if knowledge_files:
+            print_agent_reference_sweep_advisory(
+                console,
+                knowledge_files,
+                modular_rules_added=created_modular_rules_system(plan),
+            )
         return 0
 
     if args.dry_run or not args.yes:
@@ -1372,7 +1418,7 @@ def main(argv: Sequence[str] | None = None, *, prog: str | None = None) -> int:
     console.success("Done.")
     print_agent_reference_sweep_advisory(
         console,
-        created_pre_shipped_knowledge_files(plan),
+        knowledge_files_needing_bootstrap(project, plan),
         modular_rules_added=created_modular_rules_system(plan),
     )
     return 0

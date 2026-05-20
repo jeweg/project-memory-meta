@@ -12,7 +12,7 @@ working inside projects derived from the template; those agents read
 
 ---
 
-## Two-repo split (updated 2026-05-12)
+## Two-repo split (updated 2026-05-20)
 
 The template ships in one repo (`project-memory`). This meta
 information lives in another (`project-memory-meta`). The
@@ -52,6 +52,26 @@ proposition. Hosting design rationale in the same repo dilutes that
 signal even when the rationale lives in a deletable subdirectory; the
 GitHub/GitLab tree view shows it. A separate repo keeps the signal
 clean.
+
+This split is also intentionally non-recursive. The meta repo is not
+itself a Project Memory adopter workspace; it is the ground that
+explains the template rather than another instance of the template.
+Giving it its own `_knowledge/` layer would blur the roles and create
+"turtles all the way down" confusion for both humans and agents.
+`DESIGN.md` and `CHANGELOG.md` are the meta repo's durable design
+memory.
+
+The template repo still cannot be a perfectly pure artifact. In
+practice it carries distribution scaffolding, at minimum its own
+`.git/` directory and a README that controls the first user
+impression. That is an unfortunate but acceptable consequence of
+using ordinary Git hosting as the distribution mechanism. In layout,
+structure, and responsibility terms, the target is a Pareto optimum:
+the template repo stays as close as possible to "only files an adopter
+reuses," while the meta repo holds everything that would make that
+first surface feel heavier. That does not mean the agent rules are
+finished; they remain part of the template artifact and can still be
+tuned as adoption exposes confusing behavior.
 
 GitHub's "Use this template" button was not optimized for; corporate
 GitLab is the primary distribution path and lacks an equivalent
@@ -238,17 +258,26 @@ splitting into per-project workspaces, not adding a fourth tier. See
 
 ---
 
-## Materials namespace and OVERVIEW.md (updated 2026-05-12)
+## Materials namespace and OVERVIEW.md (updated 2026-05-20)
 
 `_knowledge/materials/` is the project's working knowledge namespace.
-It holds two kinds of files:
+It holds three kinds of files:
 
-* Working files (lowercase-named, with optional `YYYY-MM-DD-` prefix
-  for event-anchored notes like meeting minutes or handoffs):
+* Working files. Agent-created working notes use descriptive
+  lowercase names, with optional `YYYY-MM-DD-` prefixes for
+  event-anchored notes like meeting minutes or handoffs. They hold
   exploration, chat dumps, in-progress notes, session summaries,
   handoffs, and -- for knowledge-heavy projects -- durable knowledge
   artifacts (sources, syntheses, entities) that form the project's
   deliverable content.
+* Human-added context and source files. Users can place files
+  directly in `materials/`, including documents, images, exports,
+  binary files, and files whose names do not follow the agent-created
+  working-note convention. These files are not malformed just because
+  they are not lowercase markdown. Agents use what they can read,
+  summarize or cross-reference what is useful, create indexed notes
+  when discoverability matters, and ignore what is irrelevant or
+  unsupported.
 * Canonical artifacts (UPPERCASE) describing the namespace:
   `INDEX.md` and `OVERVIEW.md`.
 
@@ -263,6 +292,19 @@ announcement, not a license to serve `materials/` wholesale --
 whether and how to expose any specific file is a separate decision
 the project makes when it has decided what is safe to share, with
 whatever filtering it then designs.
+
+`INDEX.md` deliberately indexes agent-created markdown working notes,
+not every possible source artifact a human drops into `materials/`.
+This is partly a usability choice -- forcing unrelated exports,
+images, binary files, or non-conventional Markdown filenames into the
+index would make the index noisy -- and partly a reflection of
+observed agent behavior. Agents typically start with `STATE.md`, then
+follow references or search the materials corpus directly when cold
+context is needed. The index remains a useful convention and
+mechanical check for maintained notes, but it is not the only
+discovery path. When a human-added source file matters, the agent can
+create or update an indexed working note that summarizes or points at
+it.
 
 OVERVIEW.md describes only `materials/`, not the curated layer
 (STATE, IDENTITY, VISION). The curated layer is internal scaffolding
@@ -282,6 +324,13 @@ session.
 The asymmetry stands: STATE / INDEX / OVERVIEW are always present
 (shipped pre-created); IDENTITY / VISION are earned (introduced
 manually when warranted).
+
+The important adopter-facing point is that `materials/` is a shared
+project knowledge namespace, not a private dump folder and not a
+markdown-only database. A human can feed it directly; an agent can
+maintain its discoverability and coherence afterward. The README
+should explain this before users have to infer it from the indexing
+rules.
 
 ---
 
@@ -389,7 +438,7 @@ filenames can keep them, rename selectively, or migrate wholesale
 
 ---
 
-## Knowledge persistence across sessions (updated 2026-05-12)
+## Knowledge persistence across sessions (updated 2026-05-20)
 
 Agent chats are typically ephemeral. They hit context limits, get
 abandoned, and -- depending on the tool -- may not even live with the
@@ -404,19 +453,27 @@ This shifts the operational default. When an agent is unsure whether
 a finding belongs in the curated layer, the right move is to drop a
 materials file -- the cost of a messy file that gets archived later
 is much smaller than the cost of knowledge lost when the chat ends.
-The keyword index (`_knowledge/materials/INDEX.md`) is what makes
-this work without future agents getting buried; every materials file
-lives behind a few keywords that future agents grep before reading
-anything.
+The keyword index (`_knowledge/materials/INDEX.md`) helps keep this
+from burying future agents: agent-created working notes live behind a
+few keywords, while human-added source artifacts become discoverable
+through references, corpus search, or indexed summary notes when they
+matter.
 
 Materials do not need to pass any durability test. Session summaries,
 debug notes, ideas that may not pan out, and handoffs for future
 agents are all valid even if they will be obsolete in a week.
 Anything worth not losing is worth a materials file.
 
+The same principle applies before something has become a file. The
+agent is the easiest intake surface for loose project context. A user
+should not have to decide whether a detail belongs in STATE, a
+material, an index entry, or nowhere; when in doubt, tell an agent on
+the project. The agent routes the context, preserving durable parts
+and letting ephemeral parts remain in chat.
+
 ---
 
-## The AI is a maintainer, not a retriever (updated 2026-05-12)
+## The AI is a maintainer, not a retriever (updated 2026-05-20)
 
 The template positions the AI's role as continuously maintaining a
 knowledge artifact, not just answering questions from context. This
@@ -430,6 +487,17 @@ agent sessions" is the opening line for a reason: it sets the agent's
 default mode to maintenance. Findings flow into files; files survive
 sessions; the next agent inherits a working artifact rather than a
 chat scrollback.
+
+The README also needs to transfer confidence in this maintenance
+model. Experienced users develop the practical habit of giving the
+agent useful context and letting it keep the knowledge layer coherent;
+new users may instead worry about whether they are allowed to add a
+file, whether the agent will edit it, or whether every detail needs
+manual filing. The user-facing docs should make the intended posture
+explicit: let the agent maintain the layer, review important changes
+with normal git habits, and ask for audit or consolidation when more
+control is wanted. This should be framed as the normal path, not as a
+warning-heavy list of exceptions.
 
 ---
 
@@ -497,11 +565,12 @@ What it checks:
   bootstrap. The placeholder regex requires whitespace inside the
   brackets so prose forms like `<name>` or `<thing>` (path patterns,
   generic identifiers) are not false-positive flagged.
-* `INDEX.md` membership. Lists working files in
-  `_knowledge/materials/`, parses `## <filename>` headings out of
-  `INDEX.md`, diffs the sets. Reports both directions: files
-  present without an entry (missing) and entries pointing at files
-  no longer present (stale).
+* `INDEX.md` membership. Lists lowercase markdown working notes in
+  `_knowledge/materials/`, parses `## filename.md` headings out of
+  `INDEX.md`, diffs the sets. Human-added source artifacts are
+  excluded from direct membership. Reports both directions: files
+  present without an entry (missing) and entries pointing at files no
+  longer present (stale).
 
 What it does not check. Anything that requires meaning is out of
 scope by design: whether the hot list still reflects current
