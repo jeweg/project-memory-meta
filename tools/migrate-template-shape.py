@@ -1354,15 +1354,19 @@ def parse_args(
         action="store_true",
         help="allow REVIEW items to be replaced or deleted when applying",
     )
-    parser.add_argument(
+    debug = parser.add_argument_group("internal/debugging cache controls")
+    debug.add_argument(
         "--no-cache",
         action="store_true",
-        help="rebuild template analysis without reading or writing the cache",
+        help=(
+            "internal/debugging: rescan template git history instead of using "
+            "the saved analysis cache"
+        ),
     )
-    parser.add_argument(
+    debug.add_argument(
         "--cache-dir",
         help=(
-            "directory for cached template analysis "
+            "internal/debugging: directory for the saved template history analysis "
             "(default: platform user cache with temp fallback; "
             "env PROJECT_MEMORY_MIGRATE_CACHE_DIR also works)"
         ),
