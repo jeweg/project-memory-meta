@@ -798,6 +798,48 @@ def test_pristine_template_readme_still_warns(tmp_path, monkeypatch):
     assert "setup artifact" in warn_actions[0].note
 
 
+@pytest.mark.parametrize("rel", [".editorconfig", ".gitattributes", ".gitignore"])
+@pytest.mark.parametrize("force", [False, True])
+def test_retired_root_policy_files_are_preserved(
+    tmp_path,
+    monkeypatch,
+    rel,
+    force,
+):
+    project = tmp_path / "project"
+    project.mkdir()
+    template_policy = b"# template repo policy\n"
+    (project / rel).write_bytes(template_policy)
+
+    analysis = migration.TemplateAnalysis(
+        desired={},
+        desired_hashes={},
+        sightings={(rel, migration.normalized_hash(template_policy))},
+        paths_seen={rel},
+    )
+
+    def fake_load_template_analysis(*args, **kwargs):
+        return analysis, "test"
+
+    monkeypatch.setattr(migration, "load_template_analysis", fake_load_template_analysis)
+
+    plan = migration.build_plan(
+        tmp_path / "template",
+        project,
+        force=force,
+        use_cache=False,
+        cache_dir=tmp_path / "cache",
+        allow_temp_fallback=False,
+    )
+
+    assert plan.ignored_count == 1
+    assert not any(action.path == rel for action in plan.actions)
+
+    migration.apply_plan(plan, project, Console(color="never", stream=io.StringIO()))
+
+    assert (project / rel).read_bytes() == template_policy
+
+
 def test_reference_sweep_advisory_prints_prompt():
     stream = io.StringIO()
 

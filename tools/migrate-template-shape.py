@@ -196,6 +196,10 @@ ROOT_SETUP_DOCS = {"INSTRUCTIONS.md", "README.md", "README.txt"}
 # isn't freshly bootstrapped has its own README. Customized files at these
 # paths stay ignored even under --force.
 PROJECT_OWNED_OPT_OUT_DOCS = {"README.md", "README.txt"}
+# Root repo policy files are naturally project-owned once present. If the
+# current template no longer ships them, leave existing copies alone instead
+# of treating a historical template sighting as deletion authority.
+PROJECT_OWNED_ROOT_POLICY_FILES = {".editorconfig", ".gitattributes", ".gitignore"}
 OPT_OUT_PREFIXES = ("_template-docs/",)
 SKIP_DIR_NAMES = {
     ".git",
@@ -750,6 +754,10 @@ def build_plan(
     for rel, path in project_files:
         file_content = path.read_bytes()
         file_hash = normalized_hash(file_content)
+
+        if rel in PROJECT_OWNED_ROOT_POLICY_FILES and rel not in desired:
+            ignored_count += 1
+            continue
 
         if (rel, file_hash) in sightings:
             if rel in desired:
