@@ -1,5 +1,18 @@
 # Project Memory -- Meta
 
+If you are looking for the *CLI / MCP server* that lists, syncs, searches, and
+reads project memories, that code lives in `project-memory-tools`, but that
+repo is private for now because the tooling is not tested enough for broad
+adoption. Stay tuned, I'm on it.
+
+For now, start with the `project-memory` template and the usage pattern: open a
+project in an agent tool and ask ordinary project questions. The MCP tooling is
+a promising read-side extension, not required to use Project Memory.
+
+This repo is documentation and history for the `project-memory` template
+itself: design rationale, decision log, migration notes, and related
+maintainer context.
+
 This is the meta repo for the **project-memory** template project.
 It holds the design rationale, decision log, and migration history
 for the template -- everything a
