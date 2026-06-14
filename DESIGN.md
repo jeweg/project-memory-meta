@@ -149,6 +149,101 @@ tools must validate.
 
 ---
 
+## Prose-first authoring: structure is domain-bought (updated 2026-06-13)
+
+The template asks agents to author knowledge as prose, not as structured
+records with required frontmatter, fixed keys, or a controlled vocabulary.
+"Forgiving minimal structure" above frames this as resilience and low
+authoring overhead. That is true but secondary. The deeper reason is that
+prose is the correct representation for a project-type-agnostic container,
+and any explicit schema would smuggle in domain assumptions the template
+cannot make.
+
+The argument, in two steps:
+
+* The leverage of structured metadata comes entirely from its constraints.
+  A frontmatter field helps a machine in proportion to what it rules out: a
+  closed key set, a controlled value vocabulary, or a reference that joins
+  against an enumerable external structure. Unconstrained structure --
+  arbitrary keys, free-form values -- gives a consumer nothing the prose did
+  not already give it. The power is in the restriction, not in the syntax.
+* Constraints are domain-supplied. A project with a concrete domain supplies
+  a bounded referent space to constrain against: source symbols and file
+  paths in a codebase, tables and endpoints in a data estate, IDs in a
+  tracker. A project-type-agnostic template supplies no domain, so it has no
+  justified constraints, so its representation must be unconstrained -- and
+  the unconstrained limit of "metadata" is natural language. As you
+  generalize an explicit tagging scheme to fit any project, you strip away
+  the constraints that gave it leverage; at the limit, what remains is open
+  text. Natural language is the fixed point that fully general frontmatter
+  converges to once you commit to staying open to all use cases.
+
+So prose-first is not a minimalism preference or a token-budget dodge. For
+an unconstrained domain it is the only representation that does not impose a
+constraint with nothing behind it.
+
+This yields a clean discriminator for when frontmatter does earn its place:
+when a note anchors to an external structured system that something will
+mechanically join against -- code symbols, a data catalog, an ID space, a
+ticket tracker. There the frontmatter is not describing the note; it is an
+irreducible, machine-checkable edge from the note into a structure that
+exists elsewhere, which prose cannot reliably encode. The motivating case:
+a project that layers natural-language documentation over an existing C++
+codebase and anchors each note to concrete symbols, types, files, or
+directories. Those anchors are exactly the bounded referent space the
+generic template lacks, and frontmatter is the right home for them. When the
+only consumer is an agent reading the prose, prose wins; when there is an
+external structure to join against, frontmatter wins.
+
+The consequence for the template: frontmatter is a sanctioned adopter and
+domain extension, not a template feature. The template ships zero keys,
+prescribes no vocabulary, and requires nothing. Its only posture is
+permission -- when a project anchors notes to a concrete external structure,
+frontmatter is the right place for those anchors, and the template neither
+provides keys nor forbids them. A downstream project's own conventions (for
+example a role taxonomy such as source / synthesis / entity, or a set of
+code-anchor keys) are that adopter's domain vocabulary, layered in the
+adopter's own AGENTS.md overlay; they are never lifted into the template.
+
+This also explains the contrast with cataloging formats such as Google's
+Open Knowledge Format (OKF), which requires a non-empty `type` on every
+document. OKF can require it because its domain -- curated knowledge about a
+data-and-systems estate -- is bounded enough that "kind of thing" carries
+meaning, and many of its concepts join against an underlying asset via a
+`resource` URI. The agnostic template's analogue of `type` is empty;
+requiring it would be requiring a constraint with nothing behind it. The
+template is also more general on a second axis: a catalog format models a
+homogeneous collection of concepts-about-things, whereas project memory is a
+working memory whose files are heterogeneous in function -- operational state
+(STATE.md), worldview (IDENTITY.md), direction (VISION.md), and process
+artifacts (handoffs, debugging notes, transcripts, rationale) alongside any
+concept-like notes. "What `type` is STATE.md?" has no answer in catalog
+terms; it is not a concept, it is the project's current pulse, and a catalog
+format's only temporal gesture is an append-only log rather than a
+rewrite-in-place present. Project memory can contain a catalog as a special
+case; a catalog format cannot contain project memory's state and process
+layers.
+
+Compatibility with external markdown consumers (Obsidian, OKF, a future
+full-text or semantic index) therefore belongs in the optional tooling layer
+as projections generated from the existing prose conventions (heading ->
+title, first paragraph -> description, inline freshness marker or git mtime
+-> timestamp), not in the authoring contract. An evaluation on 2026-06-13
+confirmed this placement. Obsidian's distinctive value over a plain corpus
+is a human browse-and-explore GUI (graph, backlinks, lexical search), not
+semantic search or RAG, and not any capability the tooling layer lacks; its
+"no requirements on the markdown" property means it works on an existing
+corpus at zero integration cost, so it warrants no template change either
+way. OKF at that date was one day old, v0.1, with a single vendor consumer
+(Google Cloud Knowledge Catalog) and no benefit for a git-based agent stack,
+and its conformance is mechanically generable later at no first-mover cost.
+Neither justified spending per-file authoring cost or changing the template.
+The decision: keep authoring prose-first, treat frontmatter as a domain
+extension gated by the join-against-external-structure test, and push any
+external-format compatibility into generators over the conventions.
+
+---
+
 ## Knowledge base implemented in agent rules (updated 2026-05-13)
 
 Project Memory is a simple knowledge base, but its implementation is
