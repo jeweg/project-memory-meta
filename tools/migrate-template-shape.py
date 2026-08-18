@@ -223,22 +223,15 @@ BANNERED_BOOTSTRAP_KNOWLEDGE_FILES = (
 )
 # Template-shipped placeholders that the project is expected to populate.
 # A divergent copy at one of these paths is the project's own content, not
-# stale template residue, so it stays ignored even under --force. Exception:
-# old-shape OVERVIEW.md files are refreshed by content inspection because the
-# discovery-profile contract changed. The template still ships current content
-# at these paths, so a brand-new project gets the placeholder via the usual
-# CREATE path.
+# stale template residue, so it stays ignored even under --force. An existing
+# OVERVIEW.md is replaceable only while it still carries the recognized
+# bootstrap sentinel. The template still ships current content at these paths,
+# so a brand-new project gets the placeholder via the usual CREATE path.
 PRE_SHIPPED_KNOWLEDGE_FILES = {
     STATE_PATH,
     "_knowledge/materials/INDEX.md",
     MATERIALS_OVERVIEW_PATH,
 }
-OVERVIEW_PROFILE_HEADINGS = (
-    "Summary",
-    "Description",
-    "Keywords",
-    "Can Answer",
-)
 # `STATE.md`'s entry point was split into a priority section and a routing
 # section. A populated `STATE.md` without the routing section predates the
 # split. The migrator only reports this; restructuring a project's own
@@ -764,6 +757,21 @@ def build_plan(
         file_content = path.read_bytes()
         file_hash = normalized_hash(file_content)
 
+        if rel == MATERIALS_OVERVIEW_PATH and rel in desired:
+            if file_hash == desired_hashes[rel]:
+                ok_count += 1
+            elif has_template_default_banner(file_content):
+                add_delete(
+                    actions,
+                    deleted_paths,
+                    rel,
+                    "recognized bootstrap sentinel; will refresh from template",
+                    file_hash,
+                )
+            else:
+                ignored_count += 1
+            continue
+
         if rel in PROJECT_OWNED_ROOT_POLICY_FILES and rel not in desired:
             ignored_count += 1
             continue
@@ -794,19 +802,6 @@ def build_plan(
             legacy_target = legacy_target_for(rel)
             if legacy_target is None:
                 if rel in paths_seen:
-                    if (
-                        rel == MATERIALS_OVERVIEW_PATH
-                        and rel in desired
-                        and not overview_has_discovery_profile_shape(file_content)
-                    ):
-                        add_delete(
-                            actions,
-                            deleted_paths,
-                            rel,
-                            "OVERVIEW.md does not use current discovery-profile shape; will refresh from template",
-                            file_hash,
-                        )
-                        continue
                     if (
                         rel in PROJECT_OWNED_OPT_OUT_DOCS
                         or rel in PRE_SHIPPED_KNOWLEDGE_FILES
@@ -1182,23 +1177,6 @@ def has_template_default_banner(content: bytes) -> bool:
         if stripped:
             return stripped.startswith(">") and TEMPLATE_DEFAULT_SENTINEL in stripped
     return False
-
-
-def overview_has_discovery_profile_shape(content: bytes) -> bool:
-    text = normalize_newlines(content).decode("utf-8", errors="replace")
-    headings = [
-        line[3:].strip()
-        for line in text.splitlines()
-        if line.startswith("## ")
-    ]
-    next_index = 0
-    for expected in OVERVIEW_PROFILE_HEADINGS:
-        try:
-            found_at = headings.index(expected, next_index)
-        except ValueError:
-            return False
-        next_index = found_at + 1
-    return True
 
 
 def default_knowledge_files_after_migration(project: Path) -> List[str]:

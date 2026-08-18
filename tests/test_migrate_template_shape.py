@@ -646,20 +646,7 @@ def test_customized_pre_shipped_knowledge_file_is_ignored_under_force(
     )
 
 
-def test_old_shape_overview_is_refreshed_without_force(tmp_path, monkeypatch):
-    project = tmp_path / "project"
-    overview = project / "_knowledge" / "materials" / "OVERVIEW.md"
-    overview.parent.mkdir(parents=True)
-    overview.write_text(
-        "# Dashboard -- Knowledge Base Overview\n\n"
-        "This materials namespace captures dashboard notes.\n\n"
-        "## Keywords\n\n"
-        "dashboard, git, project memory\n\n"
-        "## Coverage\n\n"
-        "* Product sketch: Working coverage of the dashboard concept.\n",
-        encoding="utf-8",
-    )
-
+def _overview_plan(tmp_path, monkeypatch, project, *, force=False):
     template_overview = (
         b"> NOTE: This is template default content. Replace before use.\n"
         b"\n"
@@ -689,79 +676,102 @@ def test_old_shape_overview_is_refreshed_without_force(tmp_path, monkeypatch):
 
     monkeypatch.setattr(migration, "load_template_analysis", fake_load_template_analysis)
 
-    plan = migration.build_plan(
+    return template_overview, migration.build_plan(
         tmp_path / "template",
         project,
-        force=False,
+        force=force,
         use_cache=False,
         cache_dir=tmp_path / "cache",
         allow_temp_fallback=False,
     )
 
-    delete_actions = [
-        a for a in plan.actions
-        if a.kind == "DELETE" and a.path == "_knowledge/materials/OVERVIEW.md"
-    ]
-    create_actions = [
-        a for a in plan.actions
-        if a.kind == "CREATE" and a.path == "_knowledge/materials/OVERVIEW.md"
-    ]
-    assert len(delete_actions) == 1
-    assert "discovery-profile shape" in delete_actions[0].note
-    assert len(create_actions) == 1
 
-    migration.apply_plan(plan, project, Console(color="never", stream=io.StringIO()))
-
-    assert overview.read_bytes() == template_overview
-
-
-def test_discovery_profile_overview_is_ignored_without_force(tmp_path, monkeypatch):
+def test_populated_old_shape_overview_is_preserved(tmp_path, monkeypatch):
     project = tmp_path / "project"
     overview = project / "_knowledge" / "materials" / "OVERVIEW.md"
     overview.parent.mkdir(parents=True)
-    overview.write_text(
-        "# Dashboard -- Overview\n\n"
-        "## Summary\n\n"
-        "Dashboard tracks project state.\n\n"
-        "## Description\n\n"
-        "Dashboard helps inspect projects.\n\n"
-        "## Keywords\n\n"
-        "dashboard, git, project memory\n\n"
-        "## Can Answer\n\n"
-        "* What projects are out of sync?\n",
-        encoding="utf-8",
+    populated = (
+        b"# Dashboard -- Knowledge Base Overview\n\n"
+        b"This materials namespace captures dashboard notes.\n\n"
+        b"## Keywords\n\ndashboard, git, project memory\n\n"
+        b"## Coverage\n\n"
+        b"* Product sketch: Working coverage of the dashboard concept.\n"
     )
+    overview.write_bytes(populated)
 
-    template_overview = b"# <Project Name> -- Overview\n\n## Summary\n"
-    desired = {"_knowledge/materials/OVERVIEW.md": template_overview}
-    desired_hashes = {
-        path: migration.normalized_hash(content) for path, content in desired.items()
-    }
-    analysis = migration.TemplateAnalysis(
-        desired=desired,
-        desired_hashes=desired_hashes,
-        sightings={(path, h) for path, h in desired_hashes.items()},
-        paths_seen=set(desired),
+    _template_overview, plan = _overview_plan(tmp_path, monkeypatch, project)
+
+    assert plan.ignored_count == 1
+    assert not any(
+        action.path == "_knowledge/materials/OVERVIEW.md" for action in plan.actions
     )
+    assert overview.read_bytes() == populated
 
-    def fake_load_template_analysis(*args, **kwargs):
-        return analysis, "test"
 
-    monkeypatch.setattr(migration, "load_template_analysis", fake_load_template_analysis)
+def test_locally_modified_overview_is_preserved_under_force(tmp_path, monkeypatch):
+    project = tmp_path / "project"
+    overview = project / "_knowledge" / "materials" / "OVERVIEW.md"
+    overview.parent.mkdir(parents=True)
+    locally_modified = (
+        b"# Dashboard -- Overview\n\n"
+        b"Local project description added during bootstrap.\n\n"
+        b"## Keywords\n\ndashboard, local workflow\n"
+    )
+    overview.write_bytes(locally_modified)
 
-    plan = migration.build_plan(
-        tmp_path / "template",
+    _template_overview, plan = _overview_plan(
+        tmp_path,
+        monkeypatch,
         project,
-        force=False,
-        use_cache=False,
-        cache_dir=tmp_path / "cache",
-        allow_temp_fallback=False,
+        force=True,
     )
 
     assert plan.ignored_count == 1
     assert not any(
         action.path == "_knowledge/materials/OVERVIEW.md" for action in plan.actions
     )
+    assert overview.read_bytes() == locally_modified
+
+
+def test_missing_overview_is_created(tmp_path, monkeypatch):
+    project = tmp_path / "project"
+    project.mkdir()
+
+    template_overview, plan = _overview_plan(tmp_path, monkeypatch, project)
+
+    overview_actions = [
+        action
+        for action in plan.actions
+        if action.path == "_knowledge/materials/OVERVIEW.md"
+    ]
+    assert [(action.kind, action.content) for action in overview_actions] == [
+        ("CREATE", template_overview)
+    ]
+
+
+def test_sentinel_default_overview_is_refreshed(tmp_path, monkeypatch):
+    project = tmp_path / "project"
+    overview = project / "_knowledge" / "materials" / "OVERVIEW.md"
+    overview.parent.mkdir(parents=True)
+    overview.write_bytes(
+        b"> NOTE: This is template default content. Replace before use.\n"
+        b"\n"
+        b"# <Old Project Name> -- Overview (updated YYYY-MM-DD)\n"
+    )
+
+    template_overview, plan = _overview_plan(tmp_path, monkeypatch, project)
+
+    overview_actions = [
+        action
+        for action in plan.actions
+        if action.path == "_knowledge/materials/OVERVIEW.md"
+    ]
+    assert [action.kind for action in overview_actions] == ["DELETE", "CREATE"]
+    assert "bootstrap sentinel" in overview_actions[0].note
+
+    migration.apply_plan(plan, project, Console(color="never", stream=io.StringIO()))
+
+    assert overview.read_bytes() == template_overview
 
 
 def test_pristine_template_readme_still_warns(tmp_path, monkeypatch):
