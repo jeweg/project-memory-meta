@@ -1043,7 +1043,7 @@ def test_knowledge_files_needing_bootstrap_ignores_index_file(tmp_path):
     assert migration.knowledge_files_needing_bootstrap(project) == []
 
 
-def test_main_does_not_print_reference_sweep_advisory_for_dry_run(
+def test_main_previews_reference_sweep_advisory_for_dry_run(
     tmp_path,
     capsys,
     monkeypatch,
@@ -1092,8 +1092,11 @@ def test_main_does_not_print_reference_sweep_advisory_for_dry_run(
     assert result == 0
     assert "No changes applied." in output
     assert "Pass --yes" in output
-    assert "Recommended follow-up:" not in output
-    assert "post-migration consistency sweep" not in output
+    assert "Follow-up that would be recommended after applying:" in output
+    assert "post-migration consistency sweep" in output
+    # Named from the plan, since the file does not exist yet.
+    assert "`_knowledge/STATE.md`" in output
+    assert not (project / "_knowledge" / "STATE.md").exists()
 
 
 def test_main_prints_reference_sweep_advisory_after_applying_changes(
@@ -1444,3 +1447,336 @@ def test_main_follow_up_announces_modular_rules_when_compose_py_created(
     assert "Recommended follow-up:" in output
     assert "AGENTS.md is now generated from `_agent-rules/*.md`" in output
     assert "modular agent-rules system" in output
+
+
+# ---------------------------------------------------------------------------
+# STATE.md entry-point split (Hot List + Where To Look)
+#
+# The migrator detects and reports; it must never restructure a populated
+# STATE.md itself. The prompt it emits has to leave "change nothing" on the
+# table, because an unrequested rewrite of the most-read file in a project is
+# the failure this follow-up exists to avoid.
+# ---------------------------------------------------------------------------
+
+
+LEGACY_STATE_MD = (
+    "# Foo -- State\n"
+    "\n"
+    "## Hot List\n"
+    "\n"
+    "* Live thing\n"
+    "* Design notes live in `materials/design.md`\n"
+)
+
+
+def _write_state(project: Path, text: str) -> Path:
+    path = project / "_knowledge" / "STATE.md"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(text, encoding="utf-8")
+    return path
+
+
+def test_state_needs_split_for_populated_state_without_map(tmp_path):
+    _write_state(tmp_path, LEGACY_STATE_MD)
+    assert migration.state_needs_entry_point_split(tmp_path) is True
+
+
+def test_state_does_not_need_split_when_map_section_present(tmp_path):
+    _write_state(
+        tmp_path,
+        LEGACY_STATE_MD + "\n## Where To Look\n\n* Design: `materials/design.md`\n",
+    )
+    assert migration.state_needs_entry_point_split(tmp_path) is False
+
+
+def test_map_heading_with_freshness_marker_counts_as_present(tmp_path):
+    _write_state(
+        tmp_path,
+        LEGACY_STATE_MD + "\n## Where To Look (updated 2026-08-11)\n\n* Design\n",
+    )
+    assert migration.state_needs_entry_point_split(tmp_path) is False
+
+
+def test_unbootstrapped_state_does_not_need_split(tmp_path):
+    """The template default already carries the current shape."""
+    _write_state(
+        tmp_path,
+        "> NOTE: This is template default content. Replace before use.\n"
+        "\n"
+        "# <Project Name> -- Project State\n"
+        "\n"
+        "## Hot List\n",
+    )
+    assert migration.state_needs_entry_point_split(tmp_path) is False
+
+
+def test_missing_state_does_not_need_split(tmp_path):
+    assert migration.state_needs_entry_point_split(tmp_path) is False
+
+
+def test_sweep_prompt_omits_the_split_note_by_default():
+    prompt = migration.agent_reference_sweep_prompt()
+    assert "Where To Look" not in prompt
+
+
+def test_sweep_prompt_explains_the_split_and_permits_no_change():
+    prompt = migration.agent_reference_sweep_prompt(state_needs_split=True)
+    assert "## Where To Look" in prompt
+    assert "Do not restructure it silently" in prompt
+    assert "change nothing" in prompt
+    assert "not malformed" in prompt
+
+
+def test_advisory_header_mentions_the_split():
+    stream = io.StringIO()
+
+    migration.print_agent_reference_sweep_advisory(
+        Console(color="never", stream=stream),
+        state_needs_split=True,
+    )
+
+    output = stream.getvalue()
+    assert "splitting the STATE.md entry point" in output
+    assert "## Where To Look" in output
+
+
+def test_main_prints_split_follow_up_for_an_otherwise_settled_project(
+    tmp_path,
+    capsys,
+    monkeypatch,
+):
+    """The important case: a project that needs no file migration at all.
+
+    Before the split was introduced, a no-op plan printed nothing, so a
+    settled adopter would never learn the shape had changed.
+    """
+    project = tmp_path / "project"
+    template = tmp_path / "template"
+    _write_state(project, LEGACY_STATE_MD)
+    template.mkdir()
+
+    def fake_require_template_repo(path):
+        assert path == template.resolve()
+
+    def fake_build_plan(*args, **kwargs):
+        return Plan(
+            actions=[],
+            ok_count=5,
+            ignored_count=34,
+            sightings_count=59,
+            sighted_paths_count=26,
+            desired_count=5,
+            cache_status="disabled",
+        )
+
+    monkeypatch.setattr(migration, "require_template_repo", fake_require_template_repo)
+    monkeypatch.setattr(migration, "build_plan", fake_build_plan)
+
+    result = migration.main(
+        [
+            "--template",
+            str(template),
+            "--project",
+            str(project),
+            "--color",
+            "never",
+        ]
+    )
+
+    output = capsys.readouterr().out
+    assert result == 0
+    assert "No applicable changes." in output
+    assert "Recommended follow-up:" in output
+    assert "splitting the STATE.md entry point" in output
+
+
+def test_main_leaves_a_migrated_state_untouched_and_unmentioned(
+    tmp_path,
+    capsys,
+    monkeypatch,
+):
+    project = tmp_path / "project"
+    template = tmp_path / "template"
+    state = _write_state(
+        project,
+        LEGACY_STATE_MD + "\n## Where To Look\n\n* Design: `materials/design.md`\n",
+    )
+    before = state.read_text(encoding="utf-8")
+    template.mkdir()
+
+    def fake_require_template_repo(path):
+        assert path == template.resolve()
+
+    def fake_build_plan(*args, **kwargs):
+        return Plan(
+            actions=[],
+            ok_count=5,
+            ignored_count=34,
+            sightings_count=59,
+            sighted_paths_count=26,
+            desired_count=5,
+            cache_status="disabled",
+        )
+
+    monkeypatch.setattr(migration, "require_template_repo", fake_require_template_repo)
+    monkeypatch.setattr(migration, "build_plan", fake_build_plan)
+
+    result = migration.main(
+        [
+            "--template",
+            str(template),
+            "--project",
+            str(project),
+            "--color",
+            "never",
+        ]
+    )
+
+    output = capsys.readouterr().out
+    assert result == 0
+    assert "Recommended follow-up:" not in output
+    assert state.read_text(encoding="utf-8") == before
+
+
+def _plan(actions):
+    return Plan(
+        actions=list(actions),
+        ok_count=0,
+        ignored_count=0,
+        sightings_count=0,
+        sighted_paths_count=0,
+        desired_count=len(actions),
+        cache_status="disabled",
+    )
+
+
+def test_refreshed_modular_rules_detects_a_fragment_refresh():
+    refresh = _plan(
+        [
+            Action("DELETE", "_agent-rules/50-project-memory-core.md", "older template content"),
+            Action(
+                "CREATE",
+                "_agent-rules/50-project-memory-core.md",
+                "current template content",
+                b"",
+            ),
+        ]
+    )
+
+    assert migration.refreshed_modular_rules(refresh) is True
+
+
+def test_refreshed_modular_rules_is_false_when_the_system_was_just_created():
+    """First adoption already gets the introduction note; two notes would nag."""
+    introduction = _plan(
+        [
+            Action("CREATE", "_agent-rules/compose.py", "current template content", b""),
+            Action(
+                "CREATE",
+                "_agent-rules/50-project-memory-core.md",
+                "current template content",
+                b"",
+            ),
+        ]
+    )
+
+    assert migration.refreshed_modular_rules(introduction) is False
+
+
+def test_refreshed_modular_rules_ignores_changes_outside_agent_rules():
+    unrelated = _plan(
+        [Action("CREATE", "_knowledge/materials/OVERVIEW.md", "current template content", b"")]
+    )
+
+    assert migration.refreshed_modular_rules(unrelated) is False
+
+
+def test_sweep_prompt_omits_the_recompose_note_by_default():
+    prompt = migration.agent_reference_sweep_prompt()
+
+    assert "compose.py" not in prompt
+
+
+def test_sweep_prompt_asks_for_a_recompose_after_a_fragment_refresh():
+    prompt = migration.agent_reference_sweep_prompt(modular_rules_refreshed=True)
+
+    assert "python _agent-rules/compose.py" in prompt
+    assert "this project reads the old rules" in prompt
+    # The composer's refusal is a signal, not an obstacle to bulldoze.
+    assert "do not pass `--force` blind" in prompt
+
+
+def test_advisory_header_mentions_the_recompose():
+    stream = io.StringIO()
+    console = migration.Console(color="never", stream=stream, error_stream=stream)
+
+    migration.print_agent_reference_sweep_advisory(console, modular_rules_refreshed=True)
+
+    assert "regenerate AGENTS.md from the refreshed rule fragments" in stream.getvalue()
+
+
+def test_main_asks_for_a_recompose_after_refreshing_a_fragment(
+    tmp_path,
+    capsys,
+    monkeypatch,
+):
+    """The gap this closes: refreshed fragments, stale generated AGENTS.md.
+
+    A project carrying its own fragment has a composed `AGENTS.md` that matches
+    no template sighting, so it stays REVIEW while the fragment underneath it is
+    replaced. Without this note the project keeps running the old rules.
+    """
+    project = tmp_path / "project"
+    template = tmp_path / "template"
+    fragment = project / "_agent-rules" / "50-project-memory-core.md"
+    fragment.parent.mkdir(parents=True)
+    fragment.write_bytes(b"## Project Memory Core Rules\n\nold content.\n")
+    (project / "_agent-rules" / "70-project.md").write_bytes(b"## Local\n\nkept.\n")
+    template.mkdir()
+
+    def fake_require_template_repo(path):
+        assert path == template.resolve()
+
+    def fake_build_plan(*args, **kwargs):
+        return _plan(
+            [
+                Action(
+                    "DELETE",
+                    "_agent-rules/50-project-memory-core.md",
+                    "recognized older template content; will refresh from template",
+                    expected_hash=migration.normalized_hash(fragment.read_bytes()),
+                ),
+                Action(
+                    "CREATE",
+                    "_agent-rules/50-project-memory-core.md",
+                    "current template content",
+                    b"## Project Memory Core Rules\n\nnew content.\n",
+                ),
+                Action(
+                    "REVIEW",
+                    "AGENTS.md",
+                    "template-owned path with project modifications",
+                ),
+            ]
+        )
+
+    monkeypatch.setattr(migration, "require_template_repo", fake_require_template_repo)
+    monkeypatch.setattr(migration, "build_plan", fake_build_plan)
+
+    result = migration.main(
+        [
+            "--template",
+            str(template),
+            "--project",
+            str(project),
+            "--color",
+            "never",
+            "--yes",
+        ]
+    )
+
+    output = capsys.readouterr().out
+    assert result == 0
+    assert "regenerate AGENTS.md from the refreshed rule fragments" in output
+    assert "python _agent-rules/compose.py" in output
+    assert (project / "_agent-rules" / "70-project.md").is_file()

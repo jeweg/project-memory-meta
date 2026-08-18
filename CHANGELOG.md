@@ -7,6 +7,77 @@ and what adopters of an earlier version need to do to migrate. The
 template versions itself by date rather than by semver -- the surface
 is small enough that semver buys little.
 
+## 2026-08-11 -- Split the STATE.md entry point in two
+
+What changed:
+
+* `_knowledge/STATE.md` now opens with two sections instead of one.
+  `## Hot List` keeps the live priorities. A new `## Where To Look`
+  section holds routing pointers into the corpus, grouped by area.
+* The rule text was restructured accordingly (`### STATE.md Hot List`
+  became `### STATE.md Entry Point`), and Reading Order, the
+  consolidation steps, and the audit checklist name both sections.
+* The shipped `STATE.md` skeleton includes both sections, so new
+  projects start with the shape.
+* `_knowledge/check.py` gained one advisory: a `## Hot List` with more
+  than eight top-level bullets and no `## Where To Look` section. It
+  counts bullets and looks for a heading; it makes no judgment about
+  content, and it stays silent on unbootstrapped files.
+* Composed `AGENTS.md` now carries a mandatory `Template-Revision:`
+  header line. The value is the first twelve hexadecimal digits of the
+  Git blob object ID for the canonical composed rule payload, so it is
+  deterministic before commit, advances when the portable rules change,
+  and is unaffected by a project's local rule fragment.
+* `_knowledge/check.py` validates and echoes that revision when
+  `AGENTS.md` is present, making the rule vintage visible without
+  reverse-engineering file hashes.
+
+Why:
+
+* The hot list was doing two jobs with different scaling laws. The
+  priority queue is bounded by attention -- around five bullets is
+  genuinely right. The routing table grows with the corpus, the way a
+  table of contents does. Five is wrong for the second, and because the
+  second had nowhere else to live, it accumulated in the hot list and
+  every large project "violated" the rule. That is a specification bug,
+  not a discipline failure.
+* Growth is benign when the bullets are pointers, because a routing
+  table earns its tokens by preventing reads, and malignant when they
+  are accumulated status. Splitting the sections makes the difference
+  visible; a bullet count alone cannot.
+* Two independent readers had also read the hot list as a summary of
+  `STATE.md`. Giving the routing role its own named section removes the
+  ambiguity that invited that reading.
+
+Migration for existing adopters:
+
+* Nothing breaks. An existing `STATE.md` with a single `## Hot List`
+  still parses, and the reader tooling is unchanged. The map section is
+  optional, and a project without one is not malformed.
+* If your hot list is short and genuinely all live work, do nothing.
+* If it has grown to carry "where to look in this corpus" pointers,
+  move those bullets into a new `## Where To Look` section and leave the
+  live priorities in `## Hot List`. Do not drop content in the process.
+* `migrate-template-shape.py` deliberately does not do this for you: it
+  never rewrites a populated `STATE.md`. When it detects a `STATE.md`
+  without the section, it prints a follow-up prompt you can hand to an
+  agent, and that prompt explicitly allows the agent to conclude that no
+  split is needed.
+* Expect your agent to propose the split rather than perform it
+  unannounced. Restructuring the file everyone reads first is not a
+  silent bookkeeping edit.
+* If you keep your own `_agent-rules/*.md` fragment, run
+  `python _agent-rules/compose.py` after migrating. The migrator
+  refreshes the core rule fragment, but your composed `AGENTS.md`
+  matches no template content, so it is left for you to review and
+  would otherwise keep serving the old rules. The migrator's follow-up
+  advisory now says so; earlier runs did not.
+* If you adopted the template by copying `AGENTS.md` alone, without
+  `_agent-rules/` or `_knowledge/check.py`, you get neither the migrator
+  nor the advisory. Re-copy `AGENTS.md` from the template to pick up the
+  rule change and revision marker, and apply the split by hand if your
+  hot list warrants it.
+
 ## 2026-05-12 -- Rename template to Project Memory
 
 What changed:

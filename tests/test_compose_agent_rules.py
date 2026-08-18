@@ -82,6 +82,34 @@ def test_compose_can_include_local_rules_explicitly(compose):
     assert "local-only rule" in text
 
 
+def test_header_carries_git_blob_revision_of_canonical_rule_payload(compose):
+    write_fragment(compose, "00-core.md", "## Core\n\n* Shared rule\n")
+
+    payload, _ = compose._compose_rule_payload()
+    expected = compose.git_blob_oid(payload)[: compose.TEMPLATE_REVISION_LENGTH]
+    text = compose.compose_agents()
+
+    assert f"Template-Revision: {expected}" in text
+
+
+def test_local_rules_do_not_change_template_revision(compose):
+    write_fragment(compose, "00-core.md", "## Core\n\n* Shared rule\n")
+    canonical_revision = compose.template_revision()
+    write_fragment(compose, "90-local.md", "## Local\n\n* local-only rule\n")
+
+    local_text = compose.compose_agents(include_local=True)
+
+    assert f"Template-Revision: {canonical_revision}" in local_text
+
+
+def test_canonical_rule_change_advances_template_revision(compose):
+    core = write_fragment(compose, "00-core.md", "## Core\n\n* Original\n")
+    before = compose.template_revision()
+    core.write_text("## Core\n\n* Updated\n", encoding="utf-8", newline="\n")
+
+    assert compose.template_revision() != before
+
+
 def test_h1_inside_fenced_code_does_not_reject_fragment(compose):
     write_fragment(
         compose,

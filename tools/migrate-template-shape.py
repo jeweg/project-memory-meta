@@ -239,6 +239,15 @@ OVERVIEW_PROFILE_HEADINGS = (
     "Keywords",
     "Can Answer",
 )
+# `STATE.md`'s entry point was split into a priority section and a routing
+# section. A populated `STATE.md` without the routing section predates the
+# split. The migrator only reports this; restructuring a project's own
+# `STATE.md` is never a mechanical edit, so it stays an agent task.
+#
+# Unlike `check.py`, no bullet-count threshold applies here. `check.py` runs
+# continuously and needs a threshold to avoid nagging; the migrator runs once
+# per template upgrade, and reporting a shape change is its whole job.
+STATE_MAP_HEADING = "where to look"
 PRE_GIT_TEMPLATE_HASHES = {
     ".cursor/rules/follow-agents-md.mdc": (
         "beb528e961557fae7126bc70b05c37affaf48cce1e569a9c5284d5ce144032b7"
@@ -1201,13 +1210,57 @@ def default_knowledge_files_after_migration(project: Path) -> List[str]:
     return defaults
 
 
-def knowledge_files_needing_bootstrap(project: Path) -> List[str]:
+def state_has_map_section(content: bytes) -> bool:
+    text = normalize_newlines(content).decode("utf-8", errors="replace")
+    for line in text.splitlines():
+        if line.startswith("## ") and line[3:].strip().casefold().startswith(
+            STATE_MAP_HEADING
+        ):
+            return True
+    return False
+
+
+def state_needs_entry_point_split(project: Path) -> bool:
+    """True if a populated `STATE.md` predates the entry-point split.
+
+    An unbootstrapped `STATE.md` is excluded: it has a bootstrap follow-up
+    already, and the template default carries the current shape anyway.
+    """
+    path = project / Path(STATE_PATH)
+    if not path.is_file():
+        return False
+    content = path.read_bytes()
+    if has_template_default_banner(content):
+        return False
+    return not state_has_map_section(content)
+
+
+def planned_default_knowledge_files(plan: Plan) -> List[str]:
+    """Bannered knowledge files the plan would create, for dry-run previews."""
+    planned = []
+    for action in plan.actions:
+        if action.kind != "CREATE":
+            continue
+        if action.path not in BANNERED_BOOTSTRAP_KNOWLEDGE_FILES:
+            continue
+        if action.content is not None and has_template_default_banner(action.content):
+            planned.append(action.path)
+    return planned
+
+
+def knowledge_files_needing_bootstrap(project: Path, plan: Optional[Plan] = None) -> List[str]:
     """Return bannered knowledge files that still need project context.
 
     `INDEX.md` is intentionally left to the index-membership checker; it does
     not need project-context population just because the migration created it.
+
+    Passing a plan adds the files the plan would create. That is what makes the
+    advisory usable as a dry-run preview, before those files exist on disk.
     """
-    return sorted(default_knowledge_files_after_migration(project))
+    files = set(default_knowledge_files_after_migration(project))
+    if plan is not None:
+        files.update(planned_default_knowledge_files(plan))
+    return sorted(files)
 
 
 def created_modular_rules_system(plan: Plan) -> bool:
@@ -1217,9 +1270,27 @@ def created_modular_rules_system(plan: Plan) -> bool:
     )
 
 
+def refreshed_modular_rules(plan: Plan) -> bool:
+    """True when an existing `_agent-rules/` setup had fragments refreshed.
+
+    `AGENTS.md` and `CLAUDE.md` are generated, and a project carrying its own
+    fragment has a composed `AGENTS.md` that matches no template sighting, so
+    it stays REVIEW while the fragments underneath it are updated. Without a
+    recompose the project keeps running the old rules.
+    """
+    if created_modular_rules_system(plan):
+        return False
+    return any(
+        action.kind in {"CREATE", "DELETE"} and action.path.startswith("_agent-rules/")
+        for action in plan.actions
+    )
+
+
 def agent_reference_sweep_prompt(
     knowledge_files_to_bootstrap: Sequence[str] = (),
     modular_rules_added: bool = False,
+    state_needs_split: bool = False,
+    modular_rules_refreshed: bool = False,
 ) -> str:
     bootstrap_files = list(knowledge_files_to_bootstrap)
     lines = ["Please do a post-migration consistency sweep for this Project Memory workspace."]
@@ -1243,6 +1314,20 @@ def agent_reference_sweep_prompt(
             lines.append(
                 "In particular, make sure `OVERVIEW.md` uses the project discovery profile shape: Summary, Description, Keywords, and Can Answer. Do not leave it as generic template text or a file-by-file inventory of materials."
             )
+
+    if state_needs_split:
+        lines.append(
+            """
+Note: this template version splits the `_knowledge/STATE.md` entry point in two. `## Hot List` keeps the live priorities, bounded by attention at around five bullets, and a new `## Where To Look` section holds the routing pointers -- where to look in this corpus, grouped by area -- which are the bullets that legitimately grow with the project. This project's `STATE.md` predates that split.
+
+Do not restructure it silently. Read the current hot list and judge whether it is actually carrying routing pointers. If it is, propose the split, then move those bullets into a new `## Where To Look` section without dropping content, leaving the live priorities in `## Hot List`. If the hot list is short and genuinely all live work, say so and change nothing: the map section is optional, and a project without one is not malformed."""
+        )
+
+    if modular_rules_refreshed:
+        lines.append(
+            """
+Note: this migration refreshed the rule fragments in `_agent-rules/`, but `AGENTS.md` and `CLAUDE.md` are generated from those fragments and were not regenerated. Until they are, this project reads the old rules. Run `python _agent-rules/compose.py` and confirm the regenerated files pick up the fragment changes. If the composer refuses because `AGENTS.md` contains changes it did not write, do not pass `--force` blind: find those hand edits first, move anything worth keeping into a fragment, and only then recompose."""
+        )
 
     if modular_rules_added:
         lines.append(
@@ -1283,13 +1368,20 @@ def print_agent_reference_sweep_advisory(
     console: Console,
     knowledge_files_to_bootstrap: Sequence[str] = (),
     modular_rules_added: bool = False,
+    state_needs_split: bool = False,
+    modular_rules_refreshed: bool = False,
+    heading: str = "Recommended follow-up:",
 ) -> None:
     console.write()
-    console.heading("Recommended follow-up:")
+    console.heading(heading)
 
     actions: List[str] = []
     if knowledge_files_to_bootstrap:
         actions.append("populate the default knowledge files")
+    if modular_rules_refreshed:
+        actions.append("regenerate AGENTS.md from the refreshed rule fragments")
+    if state_needs_split:
+        actions.append("consider splitting the STATE.md entry point")
     if modular_rules_added:
         actions.append(
             "note that AGENTS.md is now generated from `_agent-rules/*.md`"
@@ -1312,6 +1404,8 @@ def print_agent_reference_sweep_advisory(
             agent_reference_sweep_prompt(
                 knowledge_files_to_bootstrap,
                 modular_rules_added=modular_rules_added,
+                state_needs_split=state_needs_split,
+                modular_rules_refreshed=modular_rules_refreshed,
             ),
             "review",
         )
@@ -1427,11 +1521,13 @@ def main(argv: Sequence[str] | None = None, *, prog: str | None = None) -> int:
         console.write()
         console.success("No applicable changes.")
         knowledge_files = knowledge_files_needing_bootstrap(project)
-        if knowledge_files:
+        needs_split = state_needs_entry_point_split(project)
+        if knowledge_files or needs_split:
             print_agent_reference_sweep_advisory(
                 console,
                 knowledge_files,
                 modular_rules_added=created_modular_rules_system(plan),
+                state_needs_split=needs_split,
             )
         return 0
 
@@ -1448,6 +1544,16 @@ def main(argv: Sequence[str] | None = None, *, prog: str | None = None) -> int:
                 f"Pass {console.command('--force --yes')} only if REVIEW items "
                 "should be replaced or deleted."
             )
+        # Previewed, not owed yet: a reader who never applies would otherwise
+        # never learn that the file work exists.
+        print_agent_reference_sweep_advisory(
+            console,
+            knowledge_files_needing_bootstrap(project, plan),
+            modular_rules_added=created_modular_rules_system(plan),
+            state_needs_split=state_needs_entry_point_split(project),
+            modular_rules_refreshed=refreshed_modular_rules(plan),
+            heading="Follow-up that would be recommended after applying:",
+        )
         return 0
 
     console.write()
@@ -1458,6 +1564,8 @@ def main(argv: Sequence[str] | None = None, *, prog: str | None = None) -> int:
         console,
         knowledge_files_needing_bootstrap(project),
         modular_rules_added=created_modular_rules_system(plan),
+        state_needs_split=state_needs_entry_point_split(project),
+        modular_rules_refreshed=refreshed_modular_rules(plan),
     )
     return 0
 
