@@ -1,9 +1,10 @@
 # Project Memory -- Meta
 
 If you are looking for the *CLI / MCP server* that lists, syncs, searches, and
-reads project memories, that code lives in `project-memory-tools`, but that
-repo is private for now because the tooling is not tested enough for broad
-adoption. Stay tuned, I'm on it.
+reads project memories, that code lives in `project-memory-tools`. That
+repository is publicly readable on the internal GitLab instance, but it is
+still an early-adopter tool that tracks `main`; it does not yet have a tagged
+consumer release.
 
 For now, start with the `project-memory` template and the usage pattern: open a
 project in an agent tool and ask ordinary project questions. The MCP tooling is
