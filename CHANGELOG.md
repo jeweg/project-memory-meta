@@ -26,6 +26,9 @@ What changed:
 * Once `Where To Look` exists, `_knowledge/check.py` reports an advisory when
   the Hot List exceeds 30 non-blank lines. The earlier eight-bullet/no-map
   migration advisory remains unchanged.
+* The migrator now distinguishes replacement of an existing modular-rule
+  system from first installation, so its follow-up requests recomposition
+  instead of incorrectly explaining the system as newly introduced.
 
 Why:
 

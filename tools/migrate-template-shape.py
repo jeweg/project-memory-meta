@@ -1242,10 +1242,15 @@ def knowledge_files_needing_bootstrap(project: Path, plan: Optional[Plan] = None
 
 
 def created_modular_rules_system(plan: Plan) -> bool:
-    return any(
+    created = any(
         action.kind == "CREATE" and action.path == "_agent-rules/compose.py"
         for action in plan.actions
     )
+    replaced = any(
+        action.kind == "DELETE" and action.path == "_agent-rules/compose.py"
+        for action in plan.actions
+    )
+    return created and not replaced
 
 
 def refreshed_modular_rules(plan: Plan) -> bool:

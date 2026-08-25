@@ -1292,6 +1292,40 @@ def test_created_modular_rules_system_detects_compose_py_create_action():
     assert migration.created_modular_rules_system(plan_without_compose) is False
 
 
+def test_compose_py_replacement_is_a_refresh_not_first_install():
+    plan = Plan(
+        actions=[
+            Action("DELETE", "_agent-rules/compose.py", "older template content"),
+            Action(
+                "CREATE",
+                "_agent-rules/compose.py",
+                "current template content",
+                b"",
+            ),
+            Action(
+                "DELETE",
+                "_agent-rules/50-project-memory-core.md",
+                "older template content",
+            ),
+            Action(
+                "CREATE",
+                "_agent-rules/50-project-memory-core.md",
+                "current template content",
+                b"",
+            ),
+        ],
+        ok_count=0,
+        ignored_count=0,
+        sightings_count=0,
+        sighted_paths_count=0,
+        desired_count=2,
+        cache_status="disabled",
+    )
+
+    assert migration.created_modular_rules_system(plan) is False
+    assert migration.refreshed_modular_rules(plan) is True
+
+
 def test_modular_template_replaces_legacy_monolithic_agents_md(
     tmp_path,
     monkeypatch,
