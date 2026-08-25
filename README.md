@@ -3,12 +3,13 @@
 If you are looking for the *CLI / MCP server* that lists, syncs, searches, and
 reads project memories, that code lives in `project-memory-tools`. That
 repository is publicly readable on the internal GitLab instance, but it is
-still an early-adopter tool that tracks `main`; it does not yet have a tagged
-consumer release.
+still an early-adopter tool, not a stable broad-adoption promise. Its current
+supported early internal tag is `v0.2.1`. Do not use `v0.2.0` for bootstrap;
+it contains a machine-specific-path defect.
 
 For now, start with the `project-memory` template and the usage pattern: open a
 project in an agent tool and ask ordinary project questions. The MCP tooling is
-a promising read-side extension, not required to use Project Memory.
+a promising read-side extension; the template remains usable without it.
 
 This repo is documentation and history for the `project-memory` template
 itself: design rationale, decision log, migration notes, and related
