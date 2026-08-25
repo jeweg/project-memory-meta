@@ -1472,7 +1472,7 @@ def agent_reference_sweep_prompt(
             """
 Note: this template version splits the `_knowledge/STATE.md` entry point in two. `## Hot List` keeps the live priorities, bounded by attention at around five bullets, and a new `## Where To Look` section holds the routing pointers -- where to look in this corpus, grouped by area -- which are the bullets that legitimately grow with the project. This project's `STATE.md` predates that split.
 
-Do not restructure it silently. Read the current hot list and judge whether it is actually carrying routing pointers. If it is, propose the split, then move those bullets into a new `## Where To Look` section without dropping content, leaving the live priorities in `## Hot List`. If the hot list is short and genuinely all live work, say so and change nothing: the map section is optional, and a project without one is not malformed."""
+Do not restructure it silently. Read the current hot list and judge whether it is actually carrying routing pointers. This prompt is the request and authorization to make that change when warranted: state the split you propose, then perform it in the same turn without stopping for another approval. Move the routing bullets into a new `## Where To Look` section without dropping content, leaving the live priorities in `## Hot List`. If the hot list is short and genuinely all live work, say so and change nothing: the map section is optional, and a project without one is not malformed."""
         )
 
     if modular_rules_refreshed:

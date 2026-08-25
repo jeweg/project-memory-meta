@@ -1682,6 +1682,8 @@ def test_sweep_prompt_explains_the_split_and_permits_no_change():
     prompt = migration.agent_reference_sweep_prompt(state_needs_split=True)
     assert "## Where To Look" in prompt
     assert "Do not restructure it silently" in prompt
+    assert "request and authorization" in prompt
+    assert "perform it in the same turn without stopping for another approval" in prompt
     assert "change nothing" in prompt
     assert "not malformed" in prompt
 

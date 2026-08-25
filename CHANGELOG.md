@@ -38,6 +38,8 @@ What changed:
   metadata such as `_agent-rules/.gitignore`.
 * Template-analysis cache schema 4 uses validated JSON instead of executable
   pickle payloads. Writes remain atomic.
+* The `STATE.md` split follow-up now says that the prompt itself authorizes a
+  warranted split and that the agent should perform it in the same turn.
 
 Why:
 
@@ -55,6 +57,9 @@ Why:
   must detect every byte change.
 * Migration cache paths can be overridden or fall back to shared temporary
   storage, so their format must be data-only even when a cache is poisoned.
+* In the first real-agent fixture run, Claude identified the correct split in
+  all three samples but stopped for another approval. The prior wording made
+  "propose the split" ambiguous despite already being an explicit user prompt.
 
 Migration for existing adopters:
 
