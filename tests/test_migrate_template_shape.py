@@ -1776,6 +1776,8 @@ def test_main_asks_for_a_recompose_after_refreshing_a_fragment(
     fragment.parent.mkdir(parents=True)
     fragment.write_bytes(b"## Project Memory Core Rules\n\nold content.\n")
     (project / "_agent-rules" / "70-project.md").write_bytes(b"## Local\n\nkept.\n")
+    compose_script = project / "_agent-rules" / "compose.py"
+    compose_script.write_bytes(b"#!/usr/bin/env python3\n# old composer\n")
     template.mkdir()
 
     def fake_require_template_repo(path):
@@ -1795,6 +1797,26 @@ def test_main_asks_for_a_recompose_after_refreshing_a_fragment(
                     "_agent-rules/50-project-memory-core.md",
                     "current template content",
                     b"## Project Memory Core Rules\n\nnew content.\n",
+                ),
+                Action(
+                    "DELETE",
+                    "_agent-rules/compose.py",
+                    "recognized older template content; will refresh from template",
+                    expected_hash=migration.normalized_hash(
+                        compose_script.read_bytes()
+                    ),
+                ),
+                Action(
+                    "CREATE",
+                    "_agent-rules/compose.py",
+                    "current template content",
+                    b"#!/usr/bin/env python3\n# new composer\n",
+                ),
+                Action(
+                    "CREATE",
+                    "_agent-rules/TEMPLATE_REVISION",
+                    "current template content",
+                    b"202608250002\n",
                 ),
                 Action(
                     "REVIEW",
@@ -1823,4 +1845,9 @@ def test_main_asks_for_a_recompose_after_refreshing_a_fragment(
     assert result == 0
     assert "regenerate AGENTS.md from the refreshed rule fragments" in output
     assert "python _agent-rules/compose.py" in output
+    assert "introduced the modular agent-rules system" not in output
     assert (project / "_agent-rules" / "70-project.md").is_file()
+    assert compose_script.read_bytes() == b"#!/usr/bin/env python3\n# new composer\n"
+    assert (
+        project / "_agent-rules" / "TEMPLATE_REVISION"
+    ).read_bytes() == b"202608250002\n"
