@@ -53,6 +53,9 @@ def compose(tmp_path, monkeypatch):
     monkeypatch.setattr(module, "AGENTS_PATH", tmp_path / "AGENTS.md")
     monkeypatch.setattr(module, "CLAUDE_PATH", tmp_path / "CLAUDE.md")
     monkeypatch.setattr(module, "HASH_PATH", source_dir / ".agents-md.hash")
+    revision_path = source_dir / "TEMPLATE_REVISION"
+    revision_path.write_text("202608250002\n", encoding="utf-8", newline="\n")
+    monkeypatch.setattr(module, "TEMPLATE_REVISION_PATH", revision_path)
     return module
 
 
@@ -82,32 +85,54 @@ def test_compose_can_include_local_rules_explicitly(compose):
     assert "local-only rule" in text
 
 
-def test_header_carries_git_blob_revision_of_canonical_rule_payload(compose):
+def test_header_carries_explicit_template_release_identifier(compose):
     write_fragment(compose, "00-core.md", "## Core\n\n* Shared rule\n")
 
-    payload, _ = compose._compose_rule_payload()
-    expected = compose.git_blob_oid(payload)[: compose.TEMPLATE_REVISION_LENGTH]
     text = compose.compose_agents()
 
-    assert f"Template-Revision: {expected}" in text
+    assert "Template-Revision: 202608250002" in text
 
 
-def test_local_rules_do_not_change_template_revision(compose):
+def test_rule_changes_do_not_change_explicit_template_revision(compose):
     write_fragment(compose, "00-core.md", "## Core\n\n* Shared rule\n")
-    canonical_revision = compose.template_revision()
+    before = compose.template_revision()
+    write_fragment(compose, "20-project.md", "## Project\n\n* project rule\n")
     write_fragment(compose, "90-local.md", "## Local\n\n* local-only rule\n")
 
-    local_text = compose.compose_agents(include_local=True)
+    after = compose.template_revision()
 
-    assert f"Template-Revision: {canonical_revision}" in local_text
+    assert before == after == "202608250002"
 
 
-def test_canonical_rule_change_advances_template_revision(compose):
-    core = write_fragment(compose, "00-core.md", "## Core\n\n* Original\n")
-    before = compose.template_revision()
-    core.write_text("## Core\n\n* Updated\n", encoding="utf-8", newline="\n")
+def test_template_revision_advances_only_when_release_source_changes(compose):
+    assert compose.template_revision() == "202608250002"
 
-    assert compose.template_revision() != before
+    compose.TEMPLATE_REVISION_PATH.write_text(
+        "202608250003\n", encoding="utf-8", newline="\n"
+    )
+
+    assert compose.template_revision() == "202608250003"
+
+
+@pytest.mark.parametrize("revision", ["", "20260825002", "20260825ZZZZ", "ABCDEF123456"])
+def test_invalid_template_revision_is_rejected(compose, revision):
+    compose.TEMPLATE_REVISION_PATH.write_text(
+        revision + "\n", encoding="utf-8", newline="\n"
+    )
+    write_fragment(compose, "00-core.md", "## Core\n\n* Shared rule\n")
+
+    with pytest.raises(compose.FragmentError, match="12 lowercase hexadecimal"):
+        compose.compose_agents()
+
+
+def test_generated_header_directly_forbids_edits(compose):
+    write_fragment(compose, "00-core.md", "## Core\n\n* Shared rule\n")
+
+    text = compose.compose_agents()
+    normalized = " ".join(text.split())
+
+    assert "Generated file -- do not edit." in text
+    assert "whether you or the user started it" in normalized
 
 
 def test_h1_inside_fenced_code_does_not_reject_fragment(compose):

@@ -7,6 +7,50 @@ and what adopters of an earlier version need to do to migrate. The
 template versions itself by date rather than by semver -- the surface
 is small enough that semver buys little.
 
+## 2026-08-25 -- Make template identity explicit and tighten the entry point
+
+What changed:
+
+* `_agent-rules/TEMPLATE_REVISION` now owns the shared-template release
+  identifier. `compose.py` emits that value verbatim instead of deriving it
+  from composed rule content.
+* Source/generated freshness remains a separate `compose.py --check` result.
+  Local fragments and legitimate representation adaptations no longer change
+  the release identifier.
+* The generated header now directly says not to edit `AGENTS.md` and covers
+  rule changes initiated by either the agent or the user.
+* `STATE.md` freshness markers are defined as conservative lower bounds:
+  section content may be newer than the marker, but not older. The rule against
+  bumping untouched sections remains.
+* The Hot List is explicitly not a summary of `STATE.md` or the project.
+* Once `Where To Look` exists, `_knowledge/check.py` reports an advisory when
+  the Hot List exceeds 30 non-blank lines. The earlier eight-bullet/no-map
+  migration advisory remains unchanged.
+
+Why:
+
+* Composed-content hashes identified exact rule sets, not shared template
+  releases. Project-specific fragments and intentional changes to shared prose
+  made identical releases appear different.
+* Measured freshness behavior showed markers remain honest lower bounds even
+  when agents do not touch an already-correct same-day marker.
+* The original Hot List advisory stops firing after migration, while migrated
+  Hot Lists can still accumulate detail by merging bullets.
+* The old generated header described tool behavior but never issued the agent a
+  direct instruction.
+
+Migration for existing adopters:
+
+* Run `migrate-template-shape.py`, then recompose `AGENTS.md` from source
+  fragments. The migrator adds the explicit release file and refreshes
+  template-owned scripts and core rules while preserving local fragments.
+* Treat `Template-Revision: 202608250002` as the Increment 2 shared release.
+  Do not compare it to the previous content-derived value as though both were
+  hashes of the same thing.
+* No populated `STATE.md` is rewritten mechanically. The new prose changes how
+  agents interpret existing markers and Hot Lists; the checker advisory merely
+  points out candidates for semantic consolidation.
+
 ## 2026-08-11 -- Split the STATE.md entry point in two
 
 What changed:

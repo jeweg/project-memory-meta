@@ -26,6 +26,7 @@ import pytest
 TEMPLATE_ROOT = Path(__file__).resolve().parents[2] / "project-memory"
 COMPOSE_SCRIPT_PATH = TEMPLATE_ROOT / "_agent-rules" / "compose.py"
 STATE_SKELETON_PATH = TEMPLATE_ROOT / "_knowledge" / "STATE.md"
+TEMPLATE_REVISION_PATH = TEMPLATE_ROOT / "_agent-rules" / "TEMPLATE_REVISION"
 
 
 if not COMPOSE_SCRIPT_PATH.is_file():
@@ -83,6 +84,14 @@ def test_compose_check_reports_no_stale_outputs():
     """End-to-end form of the two assertions above, via the public entry point."""
     compose = load_compose_module()
     assert compose.main(["--check"]) == 0
+
+
+def test_template_revision_is_explicit_and_emitted_verbatim():
+    compose = load_compose_module()
+    revision = TEMPLATE_REVISION_PATH.read_text(encoding="utf-8").strip()
+
+    assert compose.template_revision() == revision
+    assert f"Template-Revision: {revision}" in compose.compose_agents()
 
 
 def test_shipped_state_skeleton_has_both_entry_point_sections():
