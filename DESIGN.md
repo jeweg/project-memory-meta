@@ -677,14 +677,15 @@ namespace and OVERVIEW.md" above.
 
 ---
 
-## Mechanical validation: `_knowledge/check.py` (updated 2026-05-12)
+## Mechanical validation: `_knowledge/check.py` (updated 2026-08-25)
 
 `AGENTS.md` describes a small number of rules as "this is not
 optional" -- the rules whose violation breaks future agents
 silently rather than visibly. The two that matter most are
 `INDEX.md` membership for working files and bootstrap state of the
 pre-shipped knowledge files. The template ships a small advisory
-Python script (`_knowledge/check.py`) that verifies both.
+Python script (`_knowledge/check.py`) that verifies those invariants and
+bounded structural properties of STATE's entry point.
 
 What it checks:
 
@@ -702,10 +703,16 @@ What it checks:
   excluded from direct membership. Reports both directions: files
   present without an entry (missing) and entries pointing at files no
   longer present (stale).
+* STATE entry-point shape. `Hot List` must precede `Where To Look` when both
+  exist. A project without the map gets a migration advisory above eight Hot
+  List bullets. Once the map exists, a separate advisory fires above 30
+  non-blank Hot List lines; line count catches detail hidden inside merged
+  bullets without pretending to judge meaning.
 
 What it does not check. Anything that requires meaning is out of
 scope by design: whether the hot list still reflects current
-priorities, whether OVERVIEW.md still describes the project discovery
+priorities, whether its content belongs there despite fitting the structural
+limits, whether OVERVIEW.md still describes the project discovery
 profile, whether freshness markers are honest, whether
 materials files have the role they purport to. Those stay agent
 responsibilities prompted by `AGENTS.md`'s audit guidance.
@@ -717,6 +724,12 @@ file has been deleted) are reported with a recovery hint pointing
 at `git checkout HEAD -- <path>` or copying from the template
 repo, but the script does not attempt the recovery itself; see
 "Considered alternatives" below for why.
+
+Semantic auditing remains an agent operation. Hosts with isolated agent
+contexts can optionally use `prompts/fresh-context-audit.md` to reduce
+self-ratification by the context that authored the corpus. The prompt is
+documentation, not a core rule: sub-agent support is host-dependent, and a
+fresh context's findings still require verification before edits.
 
 A note on running the script in the template repo itself. The two
 pre-shipped files (`STATE.md` and `materials/OVERVIEW.md`) ship

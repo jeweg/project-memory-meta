@@ -34,6 +34,8 @@ the proposition. Everything explanatory lives here instead.
 * `tools/migrate-template-shape.py` -- standalone migration script
   for moving older Project Memory workspaces to the current template
   shape.
+* `prompts/fresh-context-audit.md` -- optional host-conditional prompt
+  for auditing a knowledge layer from a context that did not author it.
 * `tests/` -- focused pytest coverage for the standalone migration
   script.
 * `tools/requirements.txt` -- lightweight dependency list for local
