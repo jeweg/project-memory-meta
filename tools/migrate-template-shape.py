@@ -20,9 +20,11 @@ never acts on paths the template has never owned.
 from __future__ import annotations
 
 import argparse
+import base64
+import binascii
 import hashlib
+import json
 import os
-import pickle
 import stat
 import subprocess
 import sys
@@ -212,7 +214,7 @@ SKIP_DIR_NAMES = {
     "__pycache__",
     "node_modules",
 }
-CACHE_SCHEMA_VERSION = 3
+CACHE_SCHEMA_VERSION = 4
 PROMPT_BLOCK_MARKER = "=" * 21
 TEMPLATE_DEFAULT_SENTINEL = "template default content"
 STATE_PATH = "_knowledge/STATE.md"
@@ -286,6 +288,7 @@ class Action:
     content: Optional[bytes] = None
     target: Optional[str] = None
     expected_hash: Optional[str] = None
+    expected_raw_hash: Optional[str] = None
 
 
 @dataclass
@@ -385,6 +388,10 @@ def normalized_hash(data: bytes) -> str:
     return hashlib.sha256(normalize_newlines(data)).hexdigest()
 
 
+def raw_hash(data: bytes) -> str:
+    return hashlib.sha256(data).hexdigest()
+
+
 def git_tree_paths(repo: Path, rev: str) -> List[str]:
     proc = run_git(["ls-tree", "-r", "-z", "--name-only", rev], repo, text=False, check=True)
     raw_paths = [p for p in proc.stdout.split(b"\0") if p]
@@ -480,16 +487,39 @@ def temp_cache_dir() -> Path:
 
 
 def cache_file_for(cache_dir: Path, head_commit: str) -> Path:
-    return cache_dir / f"template-analysis-v{CACHE_SCHEMA_VERSION}-{head_commit}.pickle"
+    return cache_dir / f"template-analysis-v{CACHE_SCHEMA_VERSION}-{head_commit}.json"
+
+
+def is_cache_path(value: object) -> bool:
+    if (
+        not isinstance(value, str)
+        or not value
+        or "\\" in value
+        or "\0" in value
+        or ":" in value
+    ):
+        return False
+    path = PurePosixPath(value)
+    return (
+        not path.is_absolute()
+        and value == path.as_posix()
+        and all(part not in {"", ".", ".."} for part in path.parts)
+    )
+
+
+def is_sha256(value: object) -> bool:
+    return (
+        isinstance(value, str)
+        and len(value) == 64
+        and all(character in "0123456789abcdef" for character in value)
+    )
 
 
 def read_cached_analysis(cache_path: Path, head_commit: str) -> Optional[TemplateAnalysis]:
     if not cache_path.is_file():
         return None
 
-    with cache_path.open("rb") as handle:
-        payload = pickle.load(handle)
-
+    payload = json.loads(cache_path.read_text(encoding="utf-8"))
     if not isinstance(payload, dict):
         return None
     if payload.get("schema_version") != CACHE_SCHEMA_VERSION:
@@ -497,10 +527,57 @@ def read_cached_analysis(cache_path: Path, head_commit: str) -> Optional[Templat
     if payload.get("head_commit") != head_commit:
         return None
 
-    analysis = payload.get("analysis")
-    if not isinstance(analysis, TemplateAnalysis):
+    desired_payload = payload.get("desired")
+    desired_hashes_payload = payload.get("desired_hashes")
+    sightings_payload = payload.get("sightings")
+    paths_seen_payload = payload.get("paths_seen")
+    if not isinstance(desired_payload, dict) or not isinstance(desired_hashes_payload, dict):
         return None
-    return analysis
+    if not isinstance(sightings_payload, list) or not isinstance(paths_seen_payload, list):
+        return None
+
+    desired: Dict[str, bytes] = {}
+    for rel, encoded in desired_payload.items():
+        if not is_cache_path(rel) or not isinstance(encoded, str):
+            return None
+        try:
+            desired[rel] = base64.b64decode(encoded, validate=True)
+        except (binascii.Error, ValueError, TypeError):
+            return None
+
+    desired_hashes: Dict[str, str] = {}
+    for rel, content_hash in desired_hashes_payload.items():
+        if not is_cache_path(rel) or not is_sha256(content_hash):
+            return None
+        desired_hashes[rel] = content_hash
+    if desired.keys() != desired_hashes.keys():
+        return None
+    if any(normalized_hash(data) != desired_hashes[rel] for rel, data in desired.items()):
+        return None
+
+    sightings: Set[Tuple[str, str]] = set()
+    for item in sightings_payload:
+        if (
+            not isinstance(item, list)
+            or len(item) != 2
+            or not is_cache_path(item[0])
+            or not is_sha256(item[1])
+        ):
+            return None
+        sightings.add((item[0], item[1]))
+
+    if not all(is_cache_path(rel) for rel in paths_seen_payload):
+        return None
+    paths_seen = set(paths_seen_payload)
+    if len(paths_seen) != len(paths_seen_payload):
+        return None
+
+    return TemplateAnalysis(
+        desired=desired,
+        desired_hashes=desired_hashes,
+        sightings=sightings,
+        paths_seen=paths_seen,
+    )
 
 
 def write_cached_analysis(cache_path: Path, head_commit: str, analysis: TemplateAnalysis) -> None:
@@ -508,12 +585,24 @@ def write_cached_analysis(cache_path: Path, head_commit: str, analysis: Template
     payload = {
         "schema_version": CACHE_SCHEMA_VERSION,
         "head_commit": head_commit,
-        "analysis": analysis,
+        "desired": {
+            rel: base64.b64encode(data).decode("ascii")
+            for rel, data in sorted(analysis.desired.items())
+        },
+        "desired_hashes": dict(sorted(analysis.desired_hashes.items())),
+        "sightings": [list(item) for item in sorted(analysis.sightings)],
+        "paths_seen": sorted(analysis.paths_seen),
     }
     tmp_path = cache_path.with_name(f"{cache_path.name}.{os.getpid()}.tmp")
-    with tmp_path.open("wb") as handle:
-        pickle.dump(payload, handle, protocol=pickle.HIGHEST_PROTOCOL)
-    tmp_path.replace(cache_path)
+    try:
+        tmp_path.write_text(
+            json.dumps(payload, separators=(",", ":"), sort_keys=True),
+            encoding="utf-8",
+        )
+        tmp_path.replace(cache_path)
+    finally:
+        if tmp_path.exists():
+            tmp_path.unlink()
 
 
 def compute_template_analysis(template: Path) -> TemplateAnalysis:
@@ -654,10 +743,15 @@ def path_safety_issue(project: Path, rel: str, deleted_paths: Set[str]) -> Optio
     target = project / Path(rel)
 
     for parent in reversed(parent_rels(rel)):
-        if parent in deleted_paths:
-            continue
         parent_path = project / Path(parent)
         if parent_path.exists():
+            if parent in deleted_paths and parent_path.is_file():
+                return (
+                    f"parent path {parent} is a file scheduled for deletion; "
+                    "file-to-directory transitions are not applied atomically"
+                )
+            if parent in deleted_paths:
+                continue
             if is_link_or_junction(parent_path):
                 return f"parent path {parent} is a symlink or junction"
             if parent_path.is_file():
@@ -699,8 +793,17 @@ def add_delete(
     rel: str,
     note: str,
     expected_hash: str,
+    expected_raw_hash: str,
 ) -> None:
-    actions.append(Action("DELETE", rel, note, expected_hash=expected_hash))
+    actions.append(
+        Action(
+            "DELETE",
+            rel,
+            note,
+            expected_hash=expected_hash,
+            expected_raw_hash=expected_raw_hash,
+        )
+    )
     deleted_paths.add(rel)
 
 
@@ -712,8 +815,19 @@ def add_move(
     content: bytes,
     note: str,
     expected_hash: str,
+    expected_raw_hash: str,
 ) -> None:
-    actions.append(Action("MOVE", rel, note, content, target, expected_hash))
+    actions.append(
+        Action(
+            "MOVE",
+            rel,
+            note,
+            content,
+            target,
+            expected_hash,
+            expected_raw_hash,
+        )
+    )
     deleted_paths.add(rel)
 
 
@@ -756,6 +870,7 @@ def build_plan(
     for rel, path in project_files:
         file_content = path.read_bytes()
         file_hash = normalized_hash(file_content)
+        file_raw_hash = raw_hash(file_content)
 
         if rel == MATERIALS_OVERVIEW_PATH and rel in desired:
             if file_hash == desired_hashes[rel]:
@@ -767,6 +882,7 @@ def build_plan(
                     rel,
                     "recognized bootstrap sentinel; will refresh from template",
                     file_hash,
+                    file_raw_hash,
                 )
             else:
                 ignored_count += 1
@@ -787,6 +903,7 @@ def build_plan(
                         rel,
                         "recognized older template content; will refresh from template",
                         file_hash,
+                        file_raw_hash,
                     )
             elif is_opt_out(rel):
                 actions.append(
@@ -797,7 +914,14 @@ def build_plan(
                     )
                 )
             else:
-                add_delete(actions, deleted_paths, rel, "recognized stale template file", file_hash)
+                add_delete(
+                    actions,
+                    deleted_paths,
+                    rel,
+                    "recognized stale template file",
+                    file_hash,
+                    file_raw_hash,
+                )
         else:
             legacy_target = legacy_target_for(rel)
             if legacy_target is None:
@@ -816,6 +940,7 @@ def build_plan(
                                 rel,
                                 "forced replacement of customized template-owned file",
                                 file_hash,
+                                file_raw_hash,
                             )
                         else:
                             add_delete(
@@ -824,6 +949,7 @@ def build_plan(
                                 rel,
                                 "forced deletion of customized stale template-owned file",
                                 file_hash,
+                                file_raw_hash,
                             )
                     else:
                         if rel in desired:
@@ -868,6 +994,7 @@ def build_plan(
                         rel,
                         "legacy template location; identical content already exists at current path",
                         file_hash,
+                        file_raw_hash,
                     )
                 else:
                     actions.append(
@@ -894,6 +1021,7 @@ def build_plan(
                 file_content,
                 f"legacy template location; move to {legacy_target}",
                 file_hash,
+                file_raw_hash,
             )
 
     for rel in sorted(desired):
@@ -995,28 +1123,36 @@ def temp_write_path(target: Path) -> Path:
     return target.with_name(f".{target.name}.{os.getpid()}.tmp")
 
 
-def current_hash(project: Path, rel: str) -> Optional[str]:
+def current_raw_hash(project: Path, rel: str) -> Optional[str]:
     target = project / Path(rel)
     if not target.is_file() or is_link_or_junction(target):
         return None
-    return normalized_hash(target.read_bytes())
+    return raw_hash(target.read_bytes())
 
 
 def validate_source(action: Action, project: Path) -> Optional[str]:
-    expected_hash = action.expected_hash
-    if expected_hash is None:
-        return f"{action.kind} action for {action.path} has no expected source hash"
+    if action.expected_hash is None:
+        return f"{action.kind} action for {action.path} has no expected ownership hash"
+    expected_raw_hash = action.expected_raw_hash
+    if expected_raw_hash is None:
+        return f"{action.kind} action for {action.path} has no expected raw source hash"
 
     safety_issue = path_safety_issue(project, action.path, set())
     if safety_issue is not None:
         return safety_issue
 
-    actual_hash = current_hash(project, action.path)
+    actual_hash = current_raw_hash(project, action.path)
     if actual_hash is None:
         return f"{action.path} is missing or is not a regular file"
-    if actual_hash != expected_hash:
+    if actual_hash != expected_raw_hash:
         return f"{action.path} changed since planning"
     return None
+
+
+def require_unchanged_source(action: Action, project: Path) -> None:
+    source_error = validate_source(action, project)
+    if source_error is not None:
+        raise RuntimeError(f"Apply precondition failed:\n  {action.path}: {source_error}")
 
 
 def validate_apply_plan(plan: Plan, project: Path) -> None:
@@ -1125,11 +1261,15 @@ def apply_plan(plan: Plan, project: Path, console: Console | None = None) -> Non
         if action.kind == "CREATE"
         and any(delete.path == action.path for delete in plan.actions if delete.kind == "DELETE")
     }
+    deletes_by_path = {
+        action.path: action for action in plan.actions if action.kind == "DELETE"
+    }
 
     for action in plan.actions:
         if action.kind == "CREATE" and action.path in replace_paths:
             if action.content is None:
                 raise RuntimeError(f"CREATE action missing content: {action.path}")
+            require_unchanged_source(deletes_by_path[action.path], project)
             replace_file(project, action.path, action.content)
             output.write(f"  {output.action('REPLACE')} {output.path(action.path)}")
 
@@ -1137,7 +1277,20 @@ def apply_plan(plan: Plan, project: Path, console: Console | None = None) -> Non
         if action.kind == "MOVE":
             if action.content is None or action.target is None:
                 raise RuntimeError(f"MOVE action missing content or target: {action.path}")
-            create_new_file(project, action.target, action.content)
+            require_unchanged_source(action, project)
+            source_content = (project / Path(action.path)).read_bytes()
+            if raw_hash(source_content) != action.expected_raw_hash:
+                raise RuntimeError(
+                    f"Apply precondition failed:\n  {action.path}: "
+                    "changed immediately before move"
+                )
+            create_new_file(project, action.target, source_content)
+            source_error = validate_source(action, project)
+            if source_error is not None:
+                delete_file(project, action.target)
+                raise RuntimeError(
+                    f"Apply precondition failed:\n  {action.path}: {source_error}"
+                )
             delete_file(project, action.path)
             output.write(
                 f"  {output.action('MOVE')} {output.path(action.path)} -> "
@@ -1153,6 +1306,7 @@ def apply_plan(plan: Plan, project: Path, console: Console | None = None) -> Non
 
     for action in plan.actions:
         if action.kind == "DELETE" and action.path not in replace_paths:
+            require_unchanged_source(action, project)
             delete_file(project, action.path)
             output.write(f"  {output.action('DELETE')} {output.path(action.path)}")
 
@@ -1253,6 +1407,21 @@ def created_modular_rules_system(plan: Plan) -> bool:
     return created and not replaced
 
 
+def affects_composed_agent_rules(path: str) -> bool:
+    if path in {"_agent-rules/compose.py", "_agent-rules/TEMPLATE_REVISION"}:
+        return True
+    prefix = "_agent-rules/"
+    if not path.startswith(prefix):
+        return False
+    name = path[len(prefix) :]
+    if "/" in name or not name.lower().endswith(".md"):
+        return False
+    if name.lower().endswith(".example.md"):
+        return False
+    number, separator, _remainder = name.partition("-")
+    return bool(separator and number.isdigit())
+
+
 def refreshed_modular_rules(plan: Plan) -> bool:
     """True when an existing `_agent-rules/` setup had fragments refreshed.
 
@@ -1264,7 +1433,7 @@ def refreshed_modular_rules(plan: Plan) -> bool:
     if created_modular_rules_system(plan):
         return False
     return any(
-        action.kind in {"CREATE", "DELETE"} and action.path.startswith("_agent-rules/")
+        action.kind in {"CREATE", "DELETE"} and affects_composed_agent_rules(action.path)
         for action in plan.actions
     )
 

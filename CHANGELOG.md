@@ -29,6 +29,15 @@ What changed:
 * The migrator now distinguishes replacement of an existing modular-rule
   system from first installation, so its follow-up requests recomposition
   instead of incorrectly explaining the system as newly introduced.
+* Apply-time source checks now compare raw bytes separately from the
+  newline-normalized hashes used to recognize historical template ownership.
+  Line-ending changes after planning therefore stop the migration.
+* File-to-directory transitions are rejected before any write because the
+  migrator does not yet provide transactional rollback for that shape.
+* Recomposition advice now fires only when a composer input changed, not for
+  metadata such as `_agent-rules/.gitignore`.
+* Template-analysis cache schema 4 uses validated JSON instead of executable
+  pickle payloads. Writes remain atomic.
 
 Why:
 
@@ -41,6 +50,11 @@ Why:
   Hot Lists can still accumulate detail by merging bullets.
 * The old generated header described tool behavior but never issued the agent a
   direct instruction.
+* Ownership equivalence and safe mutation have different comparison needs:
+  normalized content handles cross-platform history, while apply preconditions
+  must detect every byte change.
+* Migration cache paths can be overridden or fall back to shared temporary
+  storage, so their format must be data-only even when a cache is poisoned.
 
 Migration for existing adopters:
 
@@ -53,6 +67,8 @@ Migration for existing adopters:
 * No populated `STATE.md` is rewritten mechanically. The new prose changes how
   agents interpret existing markers and Hot Lists; the checker advisory merely
   points out candidates for semantic consolidation.
+* Existing schema-3 `.pickle` cache files are ignored and rebuilt as schema-4
+  `.json` files automatically.
 
 ## 2026-08-11 -- Split the STATE.md entry point in two
 

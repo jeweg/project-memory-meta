@@ -3,6 +3,7 @@ from __future__ import annotations
 import importlib.util
 import io
 import os
+import pickle
 import stat
 import sys
 from pathlib import Path
@@ -27,6 +28,14 @@ migration = load_migration_module()
 Action = migration.Action
 Console = migration.Console
 Plan = migration.Plan
+
+
+class PickleMarker:
+    def __init__(self, path: Path):
+        self.path = path
+
+    def __reduce__(self):
+        return (Path.write_text, (self.path, "executed"))
 
 
 def test_print_plan_plain_output_is_stable(tmp_path):
@@ -82,6 +91,46 @@ def test_print_plan_color_always_styles_actions(tmp_path):
     output = stream.getvalue()
     assert "\033[" in output
     assert "[CONFLICT]" in output
+
+
+def test_template_analysis_cache_round_trips_as_validated_json(tmp_path):
+    content = b"template\r\ncontent\n"
+    content_hash = migration.normalized_hash(content)
+    analysis = migration.TemplateAnalysis(
+        desired={"AGENTS.md": content},
+        desired_hashes={"AGENTS.md": content_hash},
+        sightings={("AGENTS.md", content_hash)},
+        paths_seen={"AGENTS.md"},
+    )
+    cache_path = migration.cache_file_for(tmp_path, "abc123")
+
+    migration.write_cached_analysis(cache_path, "abc123", analysis)
+
+    assert cache_path.suffix == ".json"
+    assert migration.read_cached_analysis(cache_path, "abc123") == analysis
+
+
+def test_template_analysis_cache_does_not_execute_pickle_payload(tmp_path):
+    marker = tmp_path / "executed.txt"
+    cache_path = migration.cache_file_for(tmp_path, "abc123")
+    cache_path.write_bytes(pickle.dumps(PickleMarker(marker)))
+
+    with pytest.raises(UnicodeError):
+        migration.read_cached_analysis(cache_path, "abc123")
+
+    assert not marker.exists()
+
+
+def test_template_analysis_cache_rejects_unsafe_paths(tmp_path):
+    cache_path = migration.cache_file_for(tmp_path, "abc123")
+    cache_path.write_text(
+        '{"desired":{"../outside.md":""},"desired_hashes":{},'
+        '"head_commit":"abc123","paths_seen":[],"schema_version":4,'
+        '"sightings":[]}',
+        encoding="utf-8",
+    )
+
+    assert migration.read_cached_analysis(cache_path, "abc123") is None
 
 
 def test_agent_reference_sweep_prompt_includes_project_memory_mappings():
@@ -290,6 +339,7 @@ def test_validate_apply_plan_rejects_overlapping_writes_to_same_target(tmp_path)
                 content=b"legacy state\n",
                 target="_knowledge/STATE.md",
                 expected_hash=legacy_hash,
+                expected_raw_hash=migration.raw_hash(b"legacy state\n"),
             ),
             Action(
                 "CREATE",
@@ -311,6 +361,71 @@ def test_validate_apply_plan_rejects_overlapping_writes_to_same_target(tmp_path)
     message = str(exc_info.value)
     assert "_knowledge/STATE.md" in message
     assert "multiple actions write to the same path" in message
+
+
+def test_apply_rejects_line_ending_change_after_planning(tmp_path):
+    project = tmp_path / "project"
+    project.mkdir()
+    source = project / "STATE.md"
+    source.write_bytes(b"legacy state\n")
+    plan = Plan(
+        actions=[
+            Action(
+                "MOVE",
+                "STATE.md",
+                "legacy template location",
+                content=b"legacy state\n",
+                target="_knowledge/STATE.md",
+                expected_hash=migration.normalized_hash(b"legacy state\n"),
+                expected_raw_hash=migration.raw_hash(b"legacy state\n"),
+            )
+        ],
+        ok_count=0,
+        ignored_count=0,
+        sightings_count=1,
+        sighted_paths_count=1,
+        desired_count=0,
+        cache_status="disabled",
+    )
+    source.write_bytes(b"legacy state\r\n")
+
+    with pytest.raises(RuntimeError, match="changed since planning"):
+        migration.apply_plan(plan, project, Console(color="never", stream=io.StringIO()))
+
+    assert source.read_bytes() == b"legacy state\r\n"
+    assert not (project / "_knowledge" / "STATE.md").exists()
+
+
+def test_file_to_directory_transition_is_rejected_before_any_write(tmp_path):
+    project = tmp_path / "project"
+    project.mkdir()
+    legacy = project / "legacy"
+    legacy.write_bytes(b"old file\n")
+    plan = Plan(
+        actions=[
+            Action(
+                "DELETE",
+                "legacy",
+                "recognized stale template file",
+                expected_hash=migration.normalized_hash(legacy.read_bytes()),
+                expected_raw_hash=migration.raw_hash(legacy.read_bytes()),
+            ),
+            Action("CREATE", "a-created-first.txt", "current template content", b"new\n"),
+            Action("CREATE", "legacy/child.txt", "current template content", b"child\n"),
+        ],
+        ok_count=0,
+        ignored_count=0,
+        sightings_count=1,
+        sighted_paths_count=1,
+        desired_count=2,
+        cache_status="disabled",
+    )
+
+    with pytest.raises(RuntimeError, match="file-to-directory transitions"):
+        migration.apply_plan(plan, project, Console(color="never", stream=io.StringIO()))
+
+    assert legacy.read_bytes() == b"old file\n"
+    assert not (project / "a-created-first.txt").exists()
 
 
 def test_empty_retired_template_dirs_are_removed_without_deleted_files(
@@ -1735,6 +1850,14 @@ def test_refreshed_modular_rules_ignores_changes_outside_agent_rules():
     assert migration.refreshed_modular_rules(unrelated) is False
 
 
+def test_refreshed_modular_rules_ignores_non_compositional_metadata():
+    metadata_only = _plan(
+        [Action("CREATE", "_agent-rules/.gitignore", "current template content", b"")]
+    )
+
+    assert migration.refreshed_modular_rules(metadata_only) is False
+
+
 def test_sweep_prompt_omits_the_recompose_note_by_default():
     prompt = migration.agent_reference_sweep_prompt()
 
@@ -1791,6 +1914,7 @@ def test_main_asks_for_a_recompose_after_refreshing_a_fragment(
                     "_agent-rules/50-project-memory-core.md",
                     "recognized older template content; will refresh from template",
                     expected_hash=migration.normalized_hash(fragment.read_bytes()),
+                    expected_raw_hash=migration.raw_hash(fragment.read_bytes()),
                 ),
                 Action(
                     "CREATE",
@@ -1803,6 +1927,9 @@ def test_main_asks_for_a_recompose_after_refreshing_a_fragment(
                     "_agent-rules/compose.py",
                     "recognized older template content; will refresh from template",
                     expected_hash=migration.normalized_hash(
+                        compose_script.read_bytes()
+                    ),
+                    expected_raw_hash=migration.raw_hash(
                         compose_script.read_bytes()
                     ),
                 ),

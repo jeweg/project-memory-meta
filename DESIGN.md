@@ -294,6 +294,38 @@ root is cheaper than coordinating ownership.
 
 ---
 
+## Conservative migration (updated 2026-08-25)
+
+Populated Project Memory workspaces contain user-owned knowledge and may also
+contain project-specific rule fragments. Migration therefore defaults to
+detect-and-tell rather than inferred semantic rewriting.
+
+The migrator recognizes template ownership by path plus
+newline-normalized content hash across template history. Normalization is
+appropriate for ownership because Git and checkout settings can represent the
+same historical text with different line endings. Mutation uses a stricter
+precondition: every DELETE, MOVE, and replacement also records the raw source
+hash and rechecks it immediately before acting. Ownership equivalence is not
+permission to ignore a byte change after planning.
+
+Customized template-owned paths become REVIEW unless the user explicitly
+chooses `--force`; paths the template never owned are outside force's reach.
+Populated knowledge is not semantically restructured. Generated agent files are
+left for review when local fragments make them differ from historical template
+output, and the follow-up asks for explicit recomposition.
+
+The apply phase is not a general transaction engine. Unsupported
+file-to-directory transitions are rejected before any write rather than
+partially deleting the old shape. New migration shapes must either fit the
+existing atomic per-file operations or add staging and rollback first.
+
+Template-history analysis is cached only as validated JSON. Cache directories
+may be overridden or fall back to temporary storage, so cache reads must never
+execute serialized code. A schema change invalidates the filename and causes an
+ordinary rebuild.
+
+---
+
 ## Structure over procedure (updated 2026-05-12)
 
 `AGENTS.md` tells the AI what the workspace looks like and what the
