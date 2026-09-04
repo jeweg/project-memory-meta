@@ -73,11 +73,9 @@ first surface feel heavier. That does not mean the agent rules are
 finished; they remain part of the template artifact and can still be
 tuned as adoption exposes confusing behavior.
 
-GitHub's "Use this template" button was not optimized for; corporate
-GitLab is the primary distribution path and lacks an equivalent
-mechanism anyway. Adopters on GitHub clone, delete `.git/`, delete
-the slim README, and start. That is two manual steps; no installer is
-shipped.
+GitHub's "Use this template" button was not optimized for. Adopters
+clone, delete `.git/`, delete the slim README, and start. That is two
+manual steps; no installer is shipped.
 
 ---
 
