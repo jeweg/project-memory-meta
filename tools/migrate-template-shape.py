@@ -239,9 +239,9 @@ PRE_SHIPPED_KNOWLEDGE_FILES = {
 # split. The migrator only reports this; restructuring a project's own
 # `STATE.md` is never a mechanical edit, so it stays an agent task.
 #
-# Unlike `check.py`, no bullet-count threshold applies here. `check.py` runs
-# continuously and needs a threshold to avoid nagging; the migrator runs once
-# per template upgrade, and reporting a shape change is its whole job.
+# `check.py` deliberately does not inspect Hot List size. The migrator runs once
+# per template upgrade and reports that this project predates a structural split;
+# deciding whether routing pointers need to move remains an agent task.
 STATE_MAP_HEADING = "where to look"
 PRE_GIT_TEMPLATE_HASHES = {
     ".cursor/rules/follow-agents-md.mdc": (
@@ -1470,9 +1470,9 @@ def agent_reference_sweep_prompt(
     if state_needs_split:
         lines.append(
             """
-Note: this template version splits the `_knowledge/STATE.md` entry point in two. `## Hot List` keeps the live priorities, bounded by attention at around five bullets, and a new `## Where To Look` section holds the routing pointers -- where to look in this corpus, grouped by area -- which are the bullets that legitimately grow with the project. This project's `STATE.md` predates that split.
+Note: this template version splits the `_knowledge/STATE.md` entry point in two. `## Hot List` keeps the live priorities, and a new `## Where To Look` section holds the routing pointers -- where to look in this corpus, grouped by area -- which legitimately grow with the project. This project's `STATE.md` predates that split.
 
-Do not restructure it silently. Read the current hot list and judge whether it is actually carrying routing pointers. This prompt is the request and authorization to make that change when warranted: state the split you propose, then perform it in the same turn without stopping for another approval. Move the routing bullets into a new `## Where To Look` section without dropping content, leaving the live priorities in `## Hot List`. If the hot list is short and genuinely all live work, say so and change nothing: the map section is optional, and a project without one is not malformed."""
+Do not restructure it silently. Read the current hot list and judge whether it is actually carrying routing pointers. This prompt is the request and authorization to make that change when warranted: state the split you propose, then perform it in the same turn without stopping for another approval. Move the routing bullets into a new `## Where To Look` section without dropping content, leaving the live priorities in `## Hot List`. If the hot list is genuinely all live work, say so and change nothing: the map section is optional, and a project without one is not malformed."""
         )
 
     if modular_rules_refreshed:

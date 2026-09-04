@@ -7,6 +7,47 @@ and what adopters of an earlier version need to do to migrate. The
 template versions itself by date rather than by semver -- the surface
 is small enough that semver buys little.
 
+## 2026-09-04 -- Remove Hot List limits and internalize checker reporting
+
+Template revision: `202609040001`.
+
+What changed:
+
+* `_knowledge/check.py` no longer counts Hot List bullets or lines. Both the
+  eight-bullet/no-map and 30-line/post-map advisories were removed.
+* The core rules and pristine `STATE.md` skeleton no longer prescribe a
+  numeric Hot List size. Agents keep it scoped to live attention, route
+  resolved items and durable detail while editing it, and leave it alone when
+  every item remains live.
+* Agents do not report routine checker execution or clean results. They repair
+  safe in-scope findings internally and surface only concrete unresolved
+  problems and required decisions, unless the user explicitly asks for
+  validation.
+* The one-time migration prompt still detects projects that predate the Hot
+  List / Where To Look split, but no longer calls five bullets the target.
+
+Why:
+
+* Neither numeric threshold represented an empirically measured failure
+  boundary. The post-split value was derived from assumed item formatting.
+* The checker could not determine whether counted content was stale status,
+  corpus navigation, durable detail, or genuinely live work.
+* An advisory without an internal restoring action turns an implementation
+  detail into a user-facing warning. It encourages merging, rewrapping, or
+  moving live information to satisfy a proxy without improving the project.
+* A user decision is warranted only when several genuinely live priorities
+  require prioritization. The useful question is what to park, not how many
+  lines to delete.
+
+Migration for existing adopters:
+
+* Refresh `_knowledge/check.py` and the core rule fragment, then recompose
+  `AGENTS.md`.
+* Do not trim a populated Hot List merely because an earlier checker reported
+  its size. Route information when its meaning provides a reason.
+* No project data format changes, and no populated `STATE.md` requires a
+  mechanical rewrite.
+
 ## 2026-08-25 -- Make template identity explicit and tighten the entry point
 
 What changed:

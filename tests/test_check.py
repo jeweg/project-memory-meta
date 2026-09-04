@@ -117,7 +117,6 @@ def _findings(root: Path) -> list[str]:
     return (
         list(revision_findings)
         + list(check.check_bootstrap(root))
-        + list(check.check_state_entry_point(root))
         + list(check.check_index_membership(root))
     )
 
@@ -482,174 +481,20 @@ def test_date_marker_finding_includes_line_number(tmp_path):
 
 
 # ---------------------------------------------------------------------------
-# C14: the STATE.md entry-point split (Hot List + Where To Look)
-#
-# The advisory fires only when the hot list has outgrown the priority role
-# AND the project has nowhere to put routing pointers. A migrated project uses
-# a separate non-blank-line advisory so merging bullets cannot game the check.
-# Both checks stay quiet for small and unbootstrapped projects, because a "you
-# are non-conforming" message aimed at someone doing nothing wrong is worse
-# than no message.
+# Hot List size is semantic, not a mechanical invariant
 # ---------------------------------------------------------------------------
 
 
-def test_short_hot_list_without_map_is_clean(tmp_path):
-    """Most projects never need a map section; they must not be nagged."""
-    _make_tree(tmp_path, state=_hot_list_state(5))
-    assert check.check_state_entry_point(tmp_path) == []
-
-
-def test_hot_list_at_the_advisory_threshold_is_clean(tmp_path):
-    _make_tree(tmp_path, state=_hot_list_state(check.HOT_LIST_ADVISORY_MAX))
-    assert check.check_state_entry_point(tmp_path) == []
-
-
-def test_hot_list_past_the_threshold_without_map_is_flagged(tmp_path):
-    count = check.HOT_LIST_ADVISORY_MAX + 1
-    _make_tree(tmp_path, state=_hot_list_state(count))
-    findings = check.check_state_entry_point(tmp_path)
-    assert len(findings) == 1, findings
-    assert "Where To Look" in findings[0], findings
-    assert str(count) in findings[0], findings
-
-
-def test_map_section_suppresses_the_pre_migration_advisory(tmp_path):
-    _make_tree(
-        tmp_path,
-        state=_hot_list_state(check.HOT_LIST_ADVISORY_MAX + 4, with_map=True),
-    )
-    assert check.check_state_entry_point(tmp_path) == []
-
-
-def test_migrated_hot_list_at_line_threshold_is_clean(tmp_path):
-    state = _hot_list_state(check.HOT_LIST_LINE_ADVISORY_MAX, with_map=True)
-    _make_tree(tmp_path, state=state)
-
-    assert check.check_state_entry_point(tmp_path) == []
-
-
-def test_migrated_hot_list_past_line_threshold_is_flagged(tmp_path):
-    count = check.HOT_LIST_LINE_ADVISORY_MAX + 1
-    state = _hot_list_state(count, with_map=True)
-    _make_tree(tmp_path, state=state)
-
-    findings = check.check_state_entry_point(tmp_path)
-
-    assert len(findings) == 1, findings
-    assert "non-blank lines" in findings[0], findings
-    assert str(count) in findings[0], findings
-
-
-def test_migrated_hot_list_line_count_ignores_blank_lines(tmp_path):
-    body = "\n\n".join(
-        f"* Priority {i}" for i in range(check.HOT_LIST_LINE_ADVISORY_MAX)
-    )
-    state = (
-        "# Foo Project -- State\n\n## Hot List\n\n"
-        + body
-        + "\n\n## Where To Look\n\n* Architecture: `materials/arch.md`\n"
-    )
-    _make_tree(tmp_path, state=state)
-
-    assert check.check_state_entry_point(tmp_path) == []
-
-
-def test_freshness_markers_on_both_headings_are_recognized(tmp_path):
-    bullets = "".join(f"* Priority {i}\n" for i in range(12))
-    state = (
-        "# Foo -- State\n"
-        "\n"
-        "## Hot List (updated 2026-08-11)\n"
-        "\n" + bullets + "\n"
-        "## Where To Look (updated 2026-08-11)\n"
-        "\n"
-        "* Design notes: `materials/design.md`\n"
-    )
-    _make_tree(tmp_path, state=state)
-    assert check.check_state_entry_point(tmp_path) == []
-
-
-def test_nested_bullets_do_not_inflate_the_count(tmp_path):
-    """Sub-bullets belong to their parent; counting them would punish detail."""
-    state = (
-        "# Foo -- State\n"
-        "\n"
-        "## Hot List\n"
-        "\n"
-        "* Parent one\n"
-        "  * child\n"
-        "  - child\n"
-        "* Parent two\n"
-        "    * deep child\n"
-    )
-    _make_tree(tmp_path, state=state)
-    bullets, has_map = check.count_hot_list_bullets_and_find_map(
-        (tmp_path / "_knowledge" / "STATE.md").read_text(encoding="utf-8")
-    )
-    assert (bullets, has_map) == (2, False)
-
-
-def test_bullets_inside_fenced_code_do_not_count(tmp_path):
-    fence = "`" * 3
-    state = (
-        "# Foo -- State\n"
-        "\n"
-        "## Hot List\n"
-        "\n"
-        "* Real bullet\n"
-        "\n" + fence + "\n"
-        "* sample\n"
-        "* sample\n" + fence + "\n"
-    )
-    _make_tree(tmp_path, state=state)
-    bullets, _ = check.count_hot_list_bullets_and_find_map(
-        (tmp_path / "_knowledge" / "STATE.md").read_text(encoding="utf-8")
-    )
-    assert bullets == 1
-
-
-def test_bullets_in_later_sections_do_not_count(tmp_path):
-    state = (
-        "# Foo -- State\n"
-        "\n"
-        "## Hot List\n"
-        "\n"
-        "* Only hot bullet\n"
-        "\n"
-        "## Action Items\n"
-        "\n" + "".join(f"* Item {i}\n" for i in range(20))
-    )
-    _make_tree(tmp_path, state=state)
-    assert check.check_state_entry_point(tmp_path) == []
-
-
-def test_unbootstrapped_state_is_not_flagged_for_the_split(tmp_path):
-    """A banner-marked file has a bootstrap finding already; do not pile on."""
-    banner = (
-        "> NOTE: This is template default content. Replace before use.\n"
-        "\n" + _hot_list_state(12)
-    )
-    _make_tree(tmp_path, state=banner)
-    assert check.check_state_entry_point(tmp_path) == []
-    assert any("unbootstrapped" in f for f in check.check_bootstrap(tmp_path))
-
-
-def test_missing_state_does_not_crash_the_split_check(tmp_path):
-    """`check_bootstrap` owns the missing-file finding; this check stays quiet."""
-    _make_tree(tmp_path)
-    (tmp_path / "_knowledge" / "STATE.md").unlink()
-    assert check.check_state_entry_point(tmp_path) == []
-
-
-def test_main_reports_the_split_advisory(tmp_path, monkeypatch):
-    _make_tree(tmp_path, state=_hot_list_state(15))
+@pytest.mark.parametrize("with_map", [False, True])
+def test_main_ignores_hot_list_size(tmp_path, monkeypatch, with_map):
+    _make_tree(tmp_path, state=_hot_list_state(100, with_map=with_map))
     monkeypatch.chdir(tmp_path)
     out = io.StringIO()
     err = io.StringIO()
     with redirect_stdout(out), redirect_stderr(err):
         rc = check.main()
-    assert rc == 1, (rc, out.getvalue(), err.getvalue())
-    assert "Where To Look" in out.getvalue()
+    assert rc == 0, (rc, out.getvalue(), err.getvalue())
+    assert out.getvalue() == "clean\n"
 
 
 # ---------------------------------------------------------------------------

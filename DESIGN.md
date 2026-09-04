@@ -707,15 +707,14 @@ namespace and OVERVIEW.md" above.
 
 ---
 
-## Mechanical validation: `_knowledge/check.py` (updated 2026-08-25)
+## Mechanical validation: `_knowledge/check.py` (updated 2026-09-04)
 
 `AGENTS.md` describes a small number of rules as "this is not
 optional" -- the rules whose violation breaks future agents
 silently rather than visibly. The two that matter most are
 `INDEX.md` membership for working files and bootstrap state of the
-pre-shipped knowledge files. The template ships a small advisory
-Python script (`_knowledge/check.py`) that verifies those invariants and
-bounded structural properties of STATE's entry point.
+pre-shipped knowledge files. The template ships a small internal
+Python script (`_knowledge/check.py`) that verifies those invariants.
 
 What it checks:
 
@@ -733,23 +732,18 @@ What it checks:
   excluded from direct membership. Reports both directions: files
   present without an entry (missing) and entries pointing at files no
   longer present (stale).
-* STATE entry-point shape. `Hot List` must precede `Where To Look` when both
-  exist. A project without the map gets a migration advisory above eight Hot
-  List bullets. Once the map exists, a separate advisory fires above 30
-  non-blank Hot List lines; line count catches detail hidden inside merged
-  bullets without pretending to judge meaning.
-
 What it does not check. Anything that requires meaning is out of
 scope by design: whether the hot list still reflects current
-priorities, whether its content belongs there despite fitting the structural
-limits, whether OVERVIEW.md still describes the project discovery
-profile, whether freshness markers are honest, whether
+priorities, whether it is too long, whether OVERVIEW.md still describes the
+project discovery profile, whether freshness markers are honest, whether
 materials files have the role they purport to. Those stay agent
 responsibilities prompted by `AGENTS.md`'s audit guidance.
 
 What it does not modify. Findings only. Exits 0 if clean, 1 if
-findings, 2 on fundamental error. The user or agent fixes findings
-deliberately. Missing files (the case where a pre-shipped knowledge
+findings, 2 on fundamental error. Checker execution is internal maintenance:
+agents do not mention clean runs, repair safe in-scope findings silently, and
+surface only concrete unresolved problems and required decisions unless the
+user explicitly requested validation. Missing files (the case where a pre-shipped knowledge
 file has been deleted) are reported with a recovery hint pointing
 at `git checkout HEAD -- <path>` or copying from the template
 repo, but the script does not attempt the recovery itself; see
@@ -813,10 +807,9 @@ Considered alternatives:
   rule. Mechanical detection is the actual lever.
 
 The chosen scope is the minimum that converts silent failures into
-visible findings: two checks, no restoration, no link checking, no
-hook. Around 165 lines of Python (most of it the docstring and the
-regex/comment for the placeholder check), no dependencies beyond
-stdlib. The template is now "six markdown files plus one script",
+actionable internal findings: two checks, no Hot List sizing, no restoration,
+no link checking, no hook, and no dependencies beyond stdlib. The template is
+now "six markdown files plus one script",
 which preserves the slim first impression (the script is in
 `_knowledge/`, not at the root) while removing the highest-cost
 silent-failure modes from the project.
